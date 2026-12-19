@@ -3,6 +3,11 @@
 .env.*
 *_api.txt
 *.key
+# SSH keys for the TSRM servers — never commit
+.ssh/
+# Claude Code per-user settings
+.claude/settings.local.json
+*.bak
 
 # Processing pipeline data (not needed for website)
 data/*/raw/
@@ -11,6 +16,9 @@ data/*/processed/
 data/*/forum/
 data/*/pdfs/
 data/ewd/
+# Forum crawl/triage/card output (hundreds of thousands of JSON files)
+data/forum/
+data/*-ewd/preview/
 
 # Python
 __pycache__/
@@ -28,3 +36,5 @@ data/errors.log
 
 # Generated download archives (too large for git)
 website/public/downloads/*.zip
+website/public/downloads/*/
+backups/
