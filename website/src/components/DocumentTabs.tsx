@@ -11,7 +11,6 @@ interface DocumentTabDef {
 const TYPE_TO_ROUTE: Record<string, string> = {
   manual: "tsrm",
   ewd: "ewd",
-  fixes: "fixes",
 };
 
 export default function DocumentTabs({

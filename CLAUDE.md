@@ -6,7 +6,7 @@
 
 - **Host**: `129.153.65.234` / `tsrm.sasquatchvc.com` (SSH alias: `tsrm-prod`)
 - **User**: `ubuntu`
-- **SSH key**: `~/.ssh/tsrm_prod` (configured in `~/.ssh/config` as `Host tsrm-prod`)
+- **SSH key**: `.ssh/tsrm_prod` in this repo (gitignored). Connect from the repo root with `ssh -F .ssh/config tsrm-prod`. Bare `ssh tsrm-prod` only works if `~/.ssh/config` has the alias (it doesn't on this machine).
 - **App directory**: `~/app/` (git clone of this repo)
 - **Website directory**: `~/app/website/`
 - **Process manager**: PM2 (process name: `tsrm`)
@@ -14,6 +14,7 @@
 - **PostgreSQL**: Port `54322` on the server, user `postgres`, password `postgres`
 - **Nginx**: Reverse proxy with Let's Encrypt SSL on `tsrm.sasquatchvc.com`
 - **Static images**: Served directly by Nginx from `~/app/website/public/images/`
+- **Weekly auto update + reboot**: systemd `weekly-update-reboot.timer` runs `/usr/local/sbin/weekly-update-reboot.sh` Sundays 03:00 America/Denver (apt full-upgrade, autoremove, cache/log cleanup, `pm2 save`, reboot). Log: `/var/log/weekly-update-reboot.log`. Pause with `sudo systemctl disable --now weekly-update-reboot.timer`.
 
 ### Deploy steps
 
@@ -160,11 +161,10 @@ PGPASSWORD=postgres psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -f script
 ```
 Creates `forum_fixes` table, indexes, RLS, and `search_fixes`/`get_fix_category_counts` RPCs.
 
-### Website: Community Fixes tab
-- Route: `/{model}/fixes/` (browse) and `/{model}/fixes/{thread_id}` (detail)
-- Currently MK3 only (other models 404 on fixes route)
-- DocumentTabs component provides navigation between Repair Manual, Wiring Diagrams, and Community Fixes
-- Data served from Supabase `forum_fixes` table via `search_fixes` RPC
+### Website: Community Fixes tab (removed 2026-09)
+- The `/{model}/fixes/` pages, `/api/search/fixes` and the DocumentTabs "Community Fixes" tab were removed.
+- `next.config.ts` 308-redirects old `/{model}/fixes/*` URLs to `/{model}`.
+- The Supabase `forum_fixes` / `forum_issues` tables and their scripts are unused by the site now.
 
 ## Fresh Server Setup
 

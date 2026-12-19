@@ -25,7 +25,7 @@ export const metadata: Metadata = {
     template: "%s | TSRM",
   },
   description:
-    "Toyota Supra factory service manuals — MK2 (5M/A60, 1982–1986), MK3 (7M/A70, 1986–1992), MK4 (2JZ/A80, 1993–2002). Searchable TSRM repair procedures, EWD wiring diagrams, torque specs, and community fixes. AI-upscaled scans, free, with offline ZIP downloads.",
+    "Toyota Supra factory service manuals — MK2 (5M/A60, 1982–1986), MK3 (7M/A70, 1986–1992), MK4 (2JZ/A80, 1993–2002). Searchable TSRM repair procedures, EWD wiring diagrams, and torque specs. AI-upscaled scans, free, with offline ZIP downloads.",
   keywords: [
     "Toyota Supra",
     "service manual",

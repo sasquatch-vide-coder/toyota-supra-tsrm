@@ -54,7 +54,6 @@ export default async function ModelHubPage({
   const docStats: Record<string, string> = {
     manual: `${tsrm.length} sections · ${tsrmPages.toLocaleString()} pages`,
     ewd: `${ewd.length} sections · ${ewdPages.toLocaleString()} pages`,
-    fixes: "Grouped problems with confirmed fixes",
   };
 
   const linkStyle: React.CSSProperties = {
@@ -107,7 +106,7 @@ export default async function ModelHubPage({
               {short} Toyota Supra Service Manual
             </h1>
             <p style={{ fontFamily: FONT_BODY, fontSize: "17px", fontWeight: 300, color: "var(--color-text-muted)", fontStyle: "italic", marginBottom: "20px" }}>
-              Factory repair manual (TSRM), electrical wiring diagrams (EWD){docs.some((d) => d.type === "fixes") ? " and community fixes" : ""} for the {m.generation} Supra
+              Factory repair manual (TSRM), electrical wiring diagrams (EWD) for the {m.generation} Supra
             </p>
             <p style={{ fontFamily: FONT_BODY, fontSize: "15px", color: "var(--color-text-muted)", lineHeight: 1.7, maxWidth: "720px" }}>
               {m.summary}
@@ -220,7 +219,7 @@ export default async function ModelHubPage({
                   manufacturer: { "@type": "Organization", name: "Toyota" },
                 },
                 hasPart: docs.map((doc) => ({
-                  "@type": doc.type === "fixes" ? "CollectionPage" : "Book",
+                  "@type": "Book",
                   name: `${m.name} ${doc.label}`,
                   url: `https://tsrm.sasquatchvc.com/${model}/${getDocumentRoute(doc)}`,
                 })),

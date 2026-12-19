@@ -32,7 +32,7 @@ export const MODELS: ModelDef[] = [
     description: "Complete 1990 factory service manual — digitized from Toyota PDF",
     engines: "7M-GE / 7M-GTE",
     summary:
-      "The third-generation Toyota Supra (A70 chassis, 1986.5–1992) used the 3.0L 7M-GE inline-six and the turbocharged 7M-GTE. This is the complete 1990 Toyota factory repair manual (TSRM) — engine mechanical, EFI, turbo, transmission, brakes, body and electrical — plus the 1987 electrical wiring diagram (EWD) and a catalog of common problems with confirmed fixes from SupraForums.",
+      "The third-generation Toyota Supra (A70 chassis, 1986.5–1992) used the 3.0L 7M-GE inline-six and the turbocharged 7M-GTE. This is the complete 1990 Toyota factory repair manual (TSRM) — engine mechanical, EFI, turbo, transmission, brakes, body and electrical — plus the 1987 electrical wiring diagram (EWD).",
   },
   {
     id: "mk4",

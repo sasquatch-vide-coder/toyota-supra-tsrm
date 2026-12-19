@@ -3,7 +3,6 @@ import path from "path";
 import type { MetadataRoute } from "next";
 import { getModelIds } from "@/lib/models";
 import { loadSections } from "@/lib/sections";
-import { supabaseAdmin } from "@/lib/supabase/admin";
 
 /** Last time a content set was regenerated (sections.json mtime); undefined if unknown. */
 function contentLastModified(contentDir: string): Date | undefined {
@@ -96,35 +95,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         }
       }
     }
-  }
-
-  // ── Community issues (Supabase-backed) ──
-  try {
-    const { data: issues } = await supabaseAdmin
-      .from("forum_issues")
-      .select("model, slug");
-
-    const modelsWithFixes = new Set<string>();
-    if (issues) {
-      for (const issue of issues as { model: string; slug: string }[]) {
-        modelsWithFixes.add(issue.model);
-        entries.push({
-          url: `${baseUrl}/${issue.model}/fixes/${issue.slug}`,
-          changeFrequency: "monthly",
-          priority: 0.6,
-        });
-      }
-    }
-    for (const model of modelsWithFixes) {
-      entries.push({
-        url: `${baseUrl}/${model}/fixes`,
-        changeFrequency: "weekly",
-        priority: 0.7,
-      });
-    }
-  } catch {
-    // If Supabase is unavailable at build time, skip issues — they'll be
-    // discovered via internal links from the model landing pages.
   }
 
   return entries;

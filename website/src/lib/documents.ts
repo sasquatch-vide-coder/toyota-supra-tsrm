@@ -1,7 +1,7 @@
 import { loadSections } from "./sections";
 
 export interface DocumentDef {
-  type: "manual" | "ewd" | "fixes";
+  type: "manual" | "ewd";
   label: string;
   description: string;
   contentDir: string;
@@ -21,12 +21,6 @@ const MODEL_DOCUMENTS: Record<string, DocumentDef[]> = {
       description: "36705A (USA-1985)",
       contentDir: "mk2-ewd",
     },
-    {
-      type: "fixes",
-      label: "Community Fixes",
-      description: "Verified repairs from SupraForums",
-      contentDir: "forum",
-    },
   ],
   mk3: [
     {
@@ -41,12 +35,6 @@ const MODEL_DOCUMENTS: Record<string, DocumentDef[]> = {
       description: "EWD022U (USA-1987)",
       contentDir: "mk3-ewd",
     },
-    {
-      type: "fixes",
-      label: "Community Fixes",
-      description: "Verified repairs from SupraForums",
-      contentDir: "forum",
-    },
   ],
   mk4: [
     {
@@ -55,23 +43,12 @@ const MODEL_DOCUMENTS: Record<string, DocumentDef[]> = {
       description: "EWD230U (USA-1995)",
       contentDir: "mk4-ewd",
     },
-    {
-      type: "fixes",
-      label: "Community Fixes",
-      description: "Verified repairs from SupraForums",
-      contentDir: "forum",
-    },
   ],
 };
-
-// Models that have a community-issues catalog ingested (forum_issues table).
-// Add a model here once its issue_catalog has been ingested.
-const MODELS_WITH_FIXES = new Set<string>(["mk3"]);
 
 const TYPE_TO_ROUTE: Record<string, string> = {
   manual: "tsrm",
   ewd: "ewd",
-  fixes: "fixes",
 };
 
 export function getDocumentRoute(doc: DocumentDef): string {
@@ -95,19 +72,11 @@ export function getDocuments(model: string): DocumentDef[] {
     );
   }
 
-  // Add any extra documents (EWD, fixes, etc.)
+  // Add any extra documents (EWD, etc.)
   const extras = MODEL_DOCUMENTS[model]?.filter((d) => d.type !== "manual") || [];
   for (const doc of extras) {
-    if (doc.type === "fixes") {
-      // Fixes are database-driven; show the tab only for models with a catalog.
-      if (MODELS_WITH_FIXES.has(model)) {
-        docs.push(doc);
-      }
-    } else {
-      const sections = loadSections(doc.contentDir);
-      if (sections.length > 0) {
-        docs.push(doc);
-      }
+    if (loadSections(doc.contentDir).length > 0) {
+      docs.push(doc);
     }
   }
 

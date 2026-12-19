@@ -10,7 +10,7 @@ export const metadata: Metadata = {
     absolute: "TSRM — Toyota Supra Technical Service Repair Manual",
   },
   description:
-    "Toyota Supra factory service manuals — MK2 (5M/A60, 1982–1986), MK3 (7M/A70, 1986–1992), MK4 (2JZ/A80, 1993–2002). Searchable TSRM repair procedures, EWD wiring diagrams, torque specs, and community fixes. AI-upscaled scans, free, with offline ZIP downloads.",
+    "Toyota Supra factory service manuals — MK2 (5M/A60, 1982–1986), MK3 (7M/A70, 1986–1992), MK4 (2JZ/A80, 1993–2002). Searchable TSRM repair procedures, EWD wiring diagrams, and torque specs. AI-upscaled scans, free, with offline ZIP downloads.",
   alternates: { canonical: "/" },
 };
 
@@ -169,11 +169,11 @@ export default function LandingPage() {
                     <span style={{ color: "rgba(72, 71, 77, 0.3)" }}>·</span>
                     <span>{totalPages.toLocaleString()} pages</span>
                     <span style={{ color: "rgba(72, 71, 77, 0.3)" }}>·</span>
-                    <span>{documents.filter(d => d.type !== "fixes").map(d => d.type === "manual" ? "TSRM" : "EWD").join(" + ")}</span>
+                    <span>{documents.map(d => d.type === "manual" ? "TSRM" : "EWD").join(" + ")}</span>
                   </div>
                   {/* Links */}
                   <div style={{ display: "flex", alignItems: "center", gap: "20px" }}>
-                    {documents.filter(d => d.type !== "fixes").map((doc) => (
+                    {documents.map((doc) => (
                       <Link
                         key={doc.type}
                         href={doc.type === "manual" ? `/${model.id}/tsrm` : `/${model.id}/ewd`}

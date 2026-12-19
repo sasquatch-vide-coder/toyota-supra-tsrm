@@ -1,5 +1,5 @@
 # TSRM — Toyota Supra service manuals. Machine-readable guide for AI agents: /llms.txt
-# Read-only JSON/Markdown APIs are open: /api/pages/*, /api/search, /api/search/fixes
+# Read-only JSON/Markdown APIs are open: /api/pages/*, /api/search
 
 User-agent: *
 Disallow: /api/

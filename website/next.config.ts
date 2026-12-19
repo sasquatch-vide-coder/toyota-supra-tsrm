@@ -11,6 +11,10 @@ const nextConfig: NextConfig = {
     // Source files are immutable static scans — keep optimized variants for a year.
     minimumCacheTTL: 60 * 60 * 24 * 365,
   },
+  async redirects() {
+    // The Community Fixes pages were retired (2026-09); send indexed URLs to the model hub.
+    return [{ source: "/:model/fixes/:path*", destination: "/:model", permanent: true }];
+  },
   async headers() {
     return [
       {
