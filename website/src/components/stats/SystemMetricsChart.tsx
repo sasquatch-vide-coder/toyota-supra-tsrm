@@ -20,31 +20,31 @@ interface MetricPoint {
 
 export function SystemMetricsChart({ data }: { data: MetricPoint[] }) {
   if (!data || data.length === 0) {
-    return (
-      <div
-        style={{
-          background: "var(--color-surface-low)",
-          border: "1px solid var(--color-surface-highest)",
-          borderRadius: "8px",
-          padding: "20px",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          height: "280px",
-        }}
-      >
-        <p style={{ fontFamily: "'Space Grotesk', var(--font-space-grotesk), sans-serif", color: "var(--color-text-muted)", fontSize: "14px" }}>
-          No server metrics yet — data appears after the first cron run
-        </p>
-      </div>
-    );
+    return <div className="stats-panel stats-loading">No server metrics yet</div>;
   }
 
+  const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+  const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
   const chartData = data.map((d) => ({
     ...d,
     bandwidth: +(d.net_rx_mb + d.net_tx_mb).toFixed(3),
-    label: new Date(d.recorded_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+    timestamp: Date.parse(d.recorded_at),
   }));
+
+  // Label whole hours or local calendar days while retaining every sample for tooltips.
+  const start = chartData[0].timestamp;
+  const end = chartData[chartData.length - 1].timestamp;
+  const days = (end - start) / 86_400_000;
+  const multiDay = days > 1;
+  const ticks: number[] = [];
+  const cursor = new Date(start);
+  cursor.setMinutes(0, 0, 0);
+  if (multiDay) cursor.setHours(0);
+  while (cursor.getTime() <= end) {
+    if (cursor.getTime() >= start) ticks.push(cursor.getTime());
+    if (multiDay) cursor.setDate(cursor.getDate() + Math.ceil(days / 10));
+    else cursor.setHours(cursor.getHours() + 3);
+  }
 
   const maxBw = Math.max(...chartData.map((d) => d.bandwidth), 0.1);
   const avgCpu = (chartData.reduce((s, d) => s + d.cpu_pct, 0) / chartData.length).toFixed(1);
@@ -53,42 +53,18 @@ export function SystemMetricsChart({ data }: { data: MetricPoint[] }) {
   const bwLabel = totalBw >= 1024 ? `${(totalBw / 1024).toFixed(1)} GB` : `${totalBw.toFixed(1)} MB`;
 
   return (
-    <div
-      style={{
-        background: "var(--color-surface-low)",
-        border: "1px solid var(--color-surface-highest)",
-        borderRadius: "8px",
-        padding: "20px",
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "baseline",
-          justifyContent: "space-between",
-          marginBottom: "20px",
-        }}
-      >
-        <h3
-          style={{
-            fontFamily: "'Space Grotesk', var(--font-space-grotesk), sans-serif",
-            fontSize: "15px",
-            color: "var(--color-text)",
-            margin: 0,
-            letterSpacing: "0.02em",
-          }}
-        >
-          Server Metrics
-        </h3>
-        <div style={{ display: "flex", gap: "16px" }}>
-          <span style={{ fontFamily: "monospace", fontSize: "11px", color: "var(--color-text-muted)" }}>
-            Avg CPU: <strong style={{ color: "#de8eff" }}>{avgCpu}%</strong>
+    <section className="stats-panel">
+      <div className="stats-panel-heading">
+        <h2>Server Metrics</h2>
+        <div className="stats-summary">
+          <span>
+            Avg CPU: <strong style={{ color: "var(--color-primary)" }}>{avgCpu}%</strong>
           </span>
-          <span style={{ fontFamily: "monospace", fontSize: "11px", color: "var(--color-text-muted)" }}>
-            Avg Mem: <strong style={{ color: "#00f1fd" }}>{avgMem}%</strong>
+          <span>
+            Avg Mem: <strong style={{ color: "#5797df" }}>{avgMem}%</strong>
           </span>
-          <span style={{ fontFamily: "monospace", fontSize: "11px", color: "var(--color-text-muted)" }}>
-            Bandwidth: <strong style={{ color: "#ff6e81" }}>{bwLabel}</strong>
+          <span>
+            Bandwidth: <strong style={{ color: "#d78f31" }}>{bwLabel}</strong>
           </span>
         </div>
       </div>
@@ -96,16 +72,22 @@ export function SystemMetricsChart({ data }: { data: MetricPoint[] }) {
         <LineChart data={chartData} margin={{ top: 4, right: 8, left: -20, bottom: 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke="var(--color-surface-highest)" vertical={false} />
           <XAxis
-            dataKey="label"
-            tick={{ fontFamily: "monospace", fontSize: 10, fill: "#76747b" }}
+            dataKey="timestamp"
+            type="number"
+            scale="time"
+            domain={["dataMin", "dataMax"]}
+            ticks={ticks.length > 1 ? ticks : undefined}
+            tickFormatter={time => (multiDay ? dateFormat : timeFormat).format(time)}
+            tick={{ fontFamily: "monospace", fontSize: 10, fill: "var(--color-text-faint)" }}
             tickLine={false}
             axisLine={false}
-            interval={Math.max(0, Math.floor(chartData.length / 8))}
+            interval="preserveStartEnd"
+            minTickGap={24}
           />
           <YAxis
             yAxisId="pct"
             domain={[0, 100]}
-            tick={{ fontFamily: "monospace", fontSize: 10, fill: "#76747b" }}
+            tick={{ fontFamily: "monospace", fontSize: 10, fill: "var(--color-text-faint)" }}
             tickLine={false}
             axisLine={false}
             tickFormatter={(v: number) => `${v}%`}
@@ -114,12 +96,13 @@ export function SystemMetricsChart({ data }: { data: MetricPoint[] }) {
             yAxisId="bw"
             orientation="right"
             domain={[0, Math.ceil(maxBw * 1.2)]}
-            tick={{ fontFamily: "monospace", fontSize: 10, fill: "#76747b" }}
+            tick={{ fontFamily: "monospace", fontSize: 10, fill: "var(--color-text-faint)" }}
             tickLine={false}
             axisLine={false}
-            tickFormatter={(v: number) => `${v} MB`}
+            tickFormatter={(v: number) => v >= 1024 ? `${(v / 1024).toFixed(1)}\u00a0GB` : `${v}\u00a0MB`}
           />
           <Tooltip
+            labelFormatter={time => `${dateFormat.format(Number(time))} · ${timeFormat.format(Number(time))}`}
             contentStyle={{
               background: "var(--color-surface-high)",
               border: "1px solid var(--color-surface-highest)",
@@ -129,44 +112,45 @@ export function SystemMetricsChart({ data }: { data: MetricPoint[] }) {
               color: "var(--color-text)",
             }}
             labelStyle={{ color: "var(--color-text)", marginBottom: "4px" }}
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            formatter={((value: number, name: string) => {
-              if (name === "Bandwidth") return [`${value.toFixed(2)} MB`, name];
-              return [`${value.toFixed(1)}%`, name];
-            }) as any}
+            formatter={(value, name) => name === "Bandwidth"
+              ? `${Number(value).toFixed(2)} MB`
+              : `${Number(value).toFixed(1)}%`}
           />
           <Line
+            isAnimationActive={false}
             yAxisId="pct"
             type="monotone"
             dataKey="cpu_pct"
             name="CPU"
-            stroke="#de8eff"
+            stroke="var(--color-primary)"
             strokeWidth={1.5}
             dot={false}
-            activeDot={{ r: 3, fill: "#de8eff" }}
+            activeDot={{ r: 3, fill: "var(--color-primary)" }}
           />
           <Line
+            isAnimationActive={false}
             yAxisId="pct"
             type="monotone"
             dataKey="mem_pct"
             name="Memory"
-            stroke="#00f1fd"
+            stroke="#5797df"
             strokeWidth={1.5}
             dot={false}
-            activeDot={{ r: 3, fill: "#00f1fd" }}
+            activeDot={{ r: 3, fill: "#5797df" }}
           />
           <Line
+            isAnimationActive={false}
             yAxisId="bw"
             type="monotone"
             dataKey="bandwidth"
             name="Bandwidth"
-            stroke="#ff6e81"
+            stroke="#d78f31"
             strokeWidth={1.5}
             dot={false}
-            activeDot={{ r: 3, fill: "#ff6e81" }}
+            activeDot={{ r: 3, fill: "#d78f31" }}
           />
         </LineChart>
       </ResponsiveContainer>
-    </div>
+    </section>
   );
 }

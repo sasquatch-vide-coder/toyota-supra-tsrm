@@ -1,27 +1,9 @@
-import fs from "fs";
-import path from "path";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import CompareView from "@/components/CompareView";
-import { PageData } from "@/types";
+import { loadPage } from "@/lib/pages";
 import { loadSections } from "@/lib/sections";
-import { getModel, getModelIds } from "@/lib/models";
-
-function loadPage(model: string, section: string, page: number): PageData | null {
-  const filePath = path.join(
-    process.cwd(),
-    "src",
-    "content",
-    model,
-    section,
-    `${page}.json`
-  );
-  try {
-    return JSON.parse(fs.readFileSync(filePath, "utf-8"));
-  } catch {
-    return null;
-  }
-}
+import { getModel } from "@/lib/models";
 
 // Return empty array — pages are rendered on-demand and cached as static HTML.
 // This avoids pre-rendering ~5,200 pages on every build.
@@ -66,7 +48,7 @@ export default async function ComparePage({
   const data = loadPage(model, section, pageNum);
   if (!data) notFound();
 
-  const originalSrc = `/originals/${model}/${section}/${section}_${String(pageNum).padStart(3, "0")}.png`;
+  const originalSrc = `/originals/${model}/${section}/${section}_${String(pageNum).padStart(3, "0")}.${model === "mk4" ? "png" : "gif"}`;
 
   return (
     <CompareView
@@ -74,7 +56,7 @@ export default async function ComparePage({
       section={section}
       sectionName={sectionInfo.name}
       page={pageNum}
-      totalPages={sectionInfo.pages}
+      pageNumbers={sectionInfo.page_index.map(p => p.page)}
       data={data}
       originalSrc={originalSrc}
     />

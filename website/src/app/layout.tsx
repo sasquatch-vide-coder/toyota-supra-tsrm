@@ -1,17 +1,6 @@
 import type { Metadata } from "next";
-import { Space_Grotesk, Manrope } from "next/font/google";
 import { TrackingBeacon } from "@/tracking/beacon";
 import "./globals.css";
-
-const spaceGrotesk = Space_Grotesk({
-  variable: "--font-space-grotesk",
-  subsets: ["latin"],
-});
-
-const manrope = Manrope({
-  variable: "--font-manrope",
-  subsets: ["latin"],
-});
 
 export const viewport = {
   width: "device-width",
@@ -70,13 +59,9 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <head>
-        <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet" />
-      </head>
-      <body
-        className={`${spaceGrotesk.variable} ${manrope.variable} antialiased`}
-      >
+    <html lang="en" suppressHydrationWarning>
+      <body className="antialiased">
+        <script dangerouslySetInnerHTML={{ __html: `try{if(localStorage.getItem("tsrm-theme")==="light")document.documentElement.dataset.theme="light"}catch{}` }} />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{

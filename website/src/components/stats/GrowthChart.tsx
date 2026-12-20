@@ -25,29 +25,12 @@ const periodLabels: Record<string, string> = {
 
 export function GrowthChart({ data, period = "7d" }: { data: DailyData[]; period?: string }) {
   if (!data || data.length === 0) {
-    return (
-      <div
-        style={{
-          background: "var(--color-surface-low)",
-          border: "1px solid var(--color-surface-highest)",
-          borderRadius: "8px",
-          padding: "20px",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          height: "280px",
-        }}
-      >
-        <p style={{ fontFamily: "'Space Grotesk', var(--font-space-grotesk), sans-serif", color: "var(--color-text-muted)", fontSize: "14px" }}>
-          No growth data yet
-        </p>
-      </div>
-    );
+    return <div className="stats-panel stats-loading">No growth data yet</div>;
   }
 
   const chartData = data.map((d) => ({
     ...d,
-    label: new Date(d.day).toLocaleDateString([], { month: "short", day: "numeric" }),
+    label: new Date(d.day).toLocaleDateString([], { month: "short", day: "numeric", timeZone: "UTC" }),
   }));
 
   // Calculate total and average
@@ -56,38 +39,14 @@ export function GrowthChart({ data, period = "7d" }: { data: DailyData[]; period
   const avgDaily = activeDays > 0 ? (totalVisitors / activeDays).toFixed(1) : "0";
 
   return (
-    <div
-      style={{
-        background: "var(--color-surface-low)",
-        border: "1px solid var(--color-surface-highest)",
-        borderRadius: "8px",
-        padding: "20px",
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "baseline",
-          justifyContent: "space-between",
-          marginBottom: "20px",
-        }}
-      >
-        <h3
-          style={{
-            fontFamily: "'Space Grotesk', var(--font-space-grotesk), sans-serif",
-            fontSize: "15px",
-            color: "var(--color-text)",
-            margin: 0,
-            letterSpacing: "0.02em",
-          }}
-        >
-          Daily Visitors — {periodLabels[period] ?? period}
-        </h3>
-        <div style={{ display: "flex", gap: "16px" }}>
-          <span style={{ fontFamily: "monospace", fontSize: "11px", color: "var(--color-text-muted)" }}>
-            Total: <strong style={{ color: "var(--color-text)" }}>{totalVisitors}</strong>
+    <section className="stats-panel">
+      <div className="stats-panel-heading">
+        <h2>Daily Visitors — {periodLabels[period] ?? period}</h2>
+        <div className="stats-summary">
+          <span>
+            Total: <strong style={{ color: "var(--color-text)" }}>{totalVisitors.toLocaleString()}</strong>
           </span>
-          <span style={{ fontFamily: "monospace", fontSize: "11px", color: "var(--color-text-muted)" }}>
+          <span>
             Daily avg: <strong style={{ color: "var(--color-text)" }}>{avgDaily}</strong>
           </span>
         </div>
@@ -96,20 +55,21 @@ export function GrowthChart({ data, period = "7d" }: { data: DailyData[]; period
         <AreaChart data={chartData} margin={{ top: 4, right: 8, left: -20, bottom: 0 }}>
           <defs>
             <linearGradient id="growthGradient" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="5%" stopColor="#de8eff" stopOpacity={0.15} />
-              <stop offset="95%" stopColor="#de8eff" stopOpacity={0} />
+              <stop offset="5%" stopColor="var(--color-primary)" stopOpacity={0.15} />
+              <stop offset="95%" stopColor="var(--color-primary)" stopOpacity={0} />
             </linearGradient>
           </defs>
           <CartesianGrid strokeDasharray="3 3" stroke="var(--color-surface-highest)" vertical={false} />
           <XAxis
             dataKey="label"
-            tick={{ fontFamily: "monospace", fontSize: 10, fill: "#76747b" }}
+            tick={{ fontFamily: "monospace", fontSize: 10, fill: "var(--color-text-faint)" }}
             tickLine={false}
             axisLine={false}
-            interval={Math.max(0, Math.floor(chartData.length / 8))}
+            interval="preserveStartEnd"
+            minTickGap={24}
           />
           <YAxis
-            tick={{ fontFamily: "monospace", fontSize: 10, fill: "#76747b" }}
+            tick={{ fontFamily: "monospace", fontSize: 10, fill: "var(--color-text-faint)" }}
             tickLine={false}
             axisLine={false}
             allowDecimals={false}
@@ -126,17 +86,18 @@ export function GrowthChart({ data, period = "7d" }: { data: DailyData[]; period
             labelStyle={{ color: "var(--color-text)", marginBottom: "4px" }}
           />
           <Area
+            isAnimationActive={false}
             type="monotone"
             dataKey="visitors"
             name="Visitors"
-            stroke="#de8eff"
+            stroke="var(--color-primary)"
             strokeWidth={1.5}
             fill="url(#growthGradient)"
-            dot={false}
-            activeDot={{ r: 4, fill: "#de8eff" }}
+            dot={chartData.length === 1}
+            activeDot={{ r: 4, fill: "var(--color-primary)" }}
           />
         </AreaChart>
       </ResponsiveContainer>
-    </div>
+    </section>
   );
 }

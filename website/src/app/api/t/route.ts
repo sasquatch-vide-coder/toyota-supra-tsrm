@@ -58,6 +58,7 @@ setInterval(() => {
 }, RATE_WINDOW_MS);
 
 export async function POST(request: NextRequest) {
+  if (!supabaseAdmin) return new Response(null, { status: 204 });
   try {
     const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
     if (isExcludedIp(ip)) {

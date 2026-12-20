@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import WorkshopHeader from "@/components/WorkshopHeader";
 import StatsClient from "./StatsClient";
+import "./stats.css";
 
 export const metadata: Metadata = {
   title: "Site Stats",
@@ -7,5 +9,10 @@ export const metadata: Metadata = {
 };
 
 export default function StatsPage() {
-  return <StatsClient />;
+  return (
+    <>
+      <WorkshopHeader />
+      <StatsClient />
+    </>
+  );
 }

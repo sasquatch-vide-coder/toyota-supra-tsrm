@@ -24,7 +24,7 @@ export async function GET(
 
   // Log the download event (fire-and-forget, don't block the redirect)
   supabaseAdmin
-    .from("download_events")
+    ?.from("download_events")
     .insert({ model })
     .then();
 

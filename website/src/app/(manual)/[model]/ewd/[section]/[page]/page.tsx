@@ -101,14 +101,14 @@ export default async function EwdPageRoute({
 
   return (
     <>
-      <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+      <div className="scan-layout">
         <PageNavBar
           model={model}
           docType="ewd"
           section={section}
           sectionName={sectionInfo.name}
           pageNum={pageNum}
-          totalPages={sectionInfo.pages}
+          pageNumbers={pageIndex.map(p => p.page)}
           prevLink={prevLink}
           nextLink={nextLink}
           pageTitle={pageTitle}
@@ -116,6 +116,7 @@ export default async function EwdPageRoute({
 
         <div style={{ flex: 1, minHeight: 0 }}>
           <EwdViewer
+            key={imageSrc}
             src={imageSrc}
             alt={`${headline} — ${modelDef.name} ${sectionInfo.name} wiring diagram, page ${pageNum}`}
           />
@@ -124,8 +125,9 @@ export default async function EwdPageRoute({
 
       {/* OCR transcript — scroll below the viewer; indexable and copy/paste friendly */}
       {data.ocr_text && (
-        <details className="ocr-text">
+        <details className="ocr-text" id="transcript">
           <summary>Page text (OCR transcript)</summary>
+          <p>Check critical specifications against the original scan.</p>
           <pre>{data.ocr_text}</pre>
         </details>
       )}

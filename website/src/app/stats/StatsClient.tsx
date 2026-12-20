@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
-import Link from "next/link";
+import { useEffect, useState } from "react";
+import { MODELS } from "@/lib/models";
 import { MetricCard } from "@/components/stats/MetricCard";
 import { GrowthChart } from "@/components/stats/GrowthChart";
 import { ContentBreakdown } from "@/components/stats/ContentBreakdown";
@@ -31,237 +31,99 @@ const periods: { value: Period; label: string }[] = [
 
 export default function StatsClient() {
   const [period, setPeriod] = useState<Period>("7d");
-  const [stats, setStats] = useState<Stats | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [report, setReport] = useState<{ period: Period; data: Stats; updated: Date } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
 
-  const fetchStats = useCallback(async () => {
-    try {
-      const res = await fetch(`/api/stats?period=${period}`);
-      if (!res.ok) throw new Error("Failed to fetch");
-      const data = await res.json();
-      setStats(data);
-      setError("");
-      setLastUpdated(new Date());
-    } catch {
-      setError("Failed to load stats");
-    } finally {
-      setLoading(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+
+    async function refresh() {
+      try {
+        const res = await fetch(`/api/stats?period=${period}`, { signal });
+        if (!res.ok) throw new Error("Stats unavailable");
+        const data: Stats = await res.json();
+        if (signal.aborted) return;
+        setReport({ period, data, updated: new Date() });
+        setFailed(false);
+      } catch {
+        if (!signal.aborted) setFailed(true);
+      }
     }
-  }, [period]);
 
-  useEffect(() => {
-    setLoading(true);
-    fetchStats();
-  }, [fetchStats]);
+    setFailed(false);
+    refresh();
+    const timer = window.setInterval(refresh, 30_000);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, [period, retry]);
 
-  // Auto-refresh every 30 seconds
-  useEffect(() => {
-    const interval = setInterval(fetchStats, 30_000);
-    return () => clearInterval(interval);
-  }, [fetchStats]);
+  // Keep the last successful refresh, but never label it as a different period.
+  const stats = report?.period === period ? report.data : null;
+  const downloads = new Map(stats?.download_counts.map(d => [d.model, d.downloads]));
 
   return (
-    <div
-      className="stats-container"
-      style={{
-        minHeight: "100vh",
-        background: "var(--color-surface)",
-        padding: "32px 24px",
-      }}
-    >
-      <div style={{ maxWidth: "1100px", margin: "0 auto" }}>
-        {/* Header row */}
-        <div
-          className="stats-header"
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            marginBottom: "24px",
-          }}
-        >
-          <div>
-            <Link href="/" style={{ fontFamily: "'Manrope', var(--font-manrope), sans-serif", fontSize: "11px", color: "var(--color-text-muted)", textDecoration: "none", letterSpacing: "0.15em", textTransform: "uppercase" }}>
-              ← TSRM
-            </Link>
-            <h1
-              style={{
-                fontFamily: "'Space Grotesk', var(--font-space-grotesk), sans-serif",
-                fontSize: "22px",
-                fontWeight: 700,
-                color: "var(--color-text)",
-                margin: "4px 0 0 0",
-                letterSpacing: "0.02em",
-              }}
-            >
-              Site Stats
-            </h1>
-            {lastUpdated && (
-              <p
-                style={{
-                  fontFamily: "'Manrope', var(--font-manrope), sans-serif",
-                  fontSize: "10px",
-                  color: "var(--color-text-faint)",
-                  margin: "4px 0 0 0",
-                }}
-              >
-                Updated {lastUpdated.toLocaleTimeString()} · auto-refresh 30s
-              </p>
-            )}
-          </div>
-
-          {/* Metric cards inline in header */}
-          {stats && (
-            <div className="stats-metrics" style={{ display: "flex", gap: "12px" }}>
-              <MetricCard
-                label="Total Visitors"
-                value={stats.unique_sessions.toLocaleString()}
-                currentValue={stats.unique_sessions}
-                prevValue={stats.prev_unique_sessions}
-              />
-              <MetricCard label="Active Now" value={stats.active_now} />
-            </div>
-          )}
-
-          {/* Period selector */}
-          <div
-            style={{
-              display: "flex",
-              gap: "2px",
-              background: "var(--color-surface-highest)",
-              border: "1px solid var(--color-surface-highest)",
-              borderRadius: "6px",
-              padding: "3px",
-            }}
-          >
-            {periods.map((p) => (
-              <button
-                key={p.value}
-                onClick={() => setPeriod(p.value)}
-                style={{
-                  fontFamily: "'Manrope', var(--font-manrope), sans-serif",
-                  fontSize: "12px",
-                  padding: "5px 14px",
-                  borderRadius: "4px",
-                  border: "none",
-                  cursor: "pointer",
-                  background: period === p.value ? "linear-gradient(135deg, var(--color-primary-dim), var(--color-primary))" : "transparent",
-                  color: period === p.value ? "#FFFFFF" : "var(--color-text-muted)",
-                  transition: "all 0.15s",
-                }}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
+    <main className="wrap stats-container">
+      <div className="stats-header">
+        <div>
+          <h1 className="display">Site Stats</h1>
+          <p className="stats-updated">
+            {stats && report ? `Updated ${report.updated.toLocaleTimeString()} · ` : ""}
+            Refreshes every 30s
+          </p>
         </div>
-
-        {error && (
-          <div
-            style={{
-              background: "rgba(255, 110, 129, 0.08)",
-              border: "1px solid rgba(255, 110, 129, 0.3)",
-              borderRadius: "6px",
-              padding: "12px 16px",
-              marginBottom: "24px",
-              fontFamily: "'Manrope', var(--font-manrope), sans-serif",
-              fontSize: "13px",
-              color: "var(--color-tertiary)",
-            }}
-          >
-            {error}
-          </div>
-        )}
-
-        {loading && !stats ? (
-          /* Skeleton loading state */
-          <div>
-            <div
-              style={{
-                background: "var(--color-surface-low)",
-                border: "1px solid var(--color-surface-highest)",
-                borderRadius: "8px",
-                height: "300px",
-                marginBottom: "24px",
-              }}
-            />
-          </div>
-        ) : stats ? (
-          <>
-            {/* Charts full width */}
-            <div style={{ marginBottom: "24px" }}>
-              <CumulativeChart data={stats.daily_visitors} period={period} />
-            </div>
-            <div style={{ marginBottom: "24px" }}>
-              <GrowthChart data={stats.daily_visitors} period={period} />
-            </div>
-            <div style={{ marginBottom: "24px" }}>
-              <SystemMetricsChart data={stats.system_metrics} />
-            </div>
-
-            {/* Downloads, content breakdown, and heatmap */}
-            <div
-              className="stats-bottom-grid"
-              style={{
-                display: "grid",
-                gridTemplateColumns: "1fr 1fr",
-                gap: "16px",
-              }}
-            >
-              <ContentBreakdown data={stats.content_breakdown} />
-              <HourlyHeatmap data={stats.hourly_heatmap} />
-            </div>
-
-            {/* Download counts */}
-            {(() => {
-              const countMap = Object.fromEntries(stats.download_counts.map((d) => [d.model, d.downloads]));
-              const models = [
-                { id: "mk2", label: "MK2 Supra" },
-                { id: "mk3", label: "MK3 Supra" },
-                { id: "mk4", label: "MK4 Supra" },
-              ];
-              return (
-                <div
-                  style={{
-                    marginTop: "24px",
-                    background: "var(--color-surface-low)",
-                    border: "1px solid var(--color-surface-highest)",
-                    borderRadius: "8px",
-                    padding: "20px 24px",
-                  }}
-                >
-                  <p style={{ fontFamily: "'Space Grotesk', var(--font-space-grotesk), sans-serif", fontSize: "14px", fontWeight: 700, color: "var(--color-text)", margin: "0 0 16px 0" }}>
-                    Downloads
-                  </p>
-                  <div style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}>
-                    {models.map((m) => (
-                      <div
-                        key={m.id}
-                        style={{
-                          flex: "1 1 120px",
-                          padding: "12px 16px",
-                          background: "var(--color-surface-mid)",
-                          borderRadius: "6px",
-                          border: "1px solid var(--color-surface-highest)",
-                        }}
-                      >
-                        <p style={{ fontFamily: "'Manrope', var(--font-manrope), sans-serif", fontSize: "10px", letterSpacing: "0.2em", textTransform: "uppercase", color: "var(--color-text-muted)", margin: "0 0 4px 0" }}>
-                          {m.label}
-                        </p>
-                        <p style={{ fontFamily: "monospace", fontSize: "20px", fontWeight: 900, color: "var(--color-secondary)", margin: 0 }}>
-                          {(countMap[m.id] || 0).toLocaleString()}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              );
-            })()}
-          </>
-        ) : null}
+        <div className="stats-metrics">
+          <MetricCard
+            label="Total Visitors"
+            value={stats?.unique_sessions.toLocaleString() ?? "—"}
+            currentValue={stats?.unique_sessions}
+            prevValue={stats?.prev_unique_sessions}
+          />
+          <MetricCard label="Active Now" value={stats?.active_now ?? "—"} />
+        </div>
+        <div className="stats-periods" role="group" aria-label="Time period">
+          {periods.map(p => (
+            <button key={p.value} aria-pressed={period === p.value} onClick={() => setPeriod(p.value)}>
+              {p.label}
+            </button>
+          ))}
+        </div>
       </div>
-    </div>
+
+      {failed && (
+        <div className="stats-error" role="alert">
+          {stats ? "Refresh failed. Showing the last available data." : "Site analytics are temporarily unavailable."}
+          <button className="text-link" onClick={() => setRetry(n => n + 1)}>Retry</button>
+        </div>
+      )}
+
+      {stats ? (
+        <>
+          <CumulativeChart data={stats.daily_visitors} period={period} />
+          <GrowthChart data={stats.daily_visitors} period={period} />
+          <SystemMetricsChart data={stats.system_metrics} />
+          <div className="stats-bottom-grid">
+            <ContentBreakdown data={stats.content_breakdown} />
+            <HourlyHeatmap data={stats.hourly_heatmap} />
+          </div>
+          <section className="stats-panel">
+            <h2>Downloads</h2>
+            <dl className="stats-downloads">
+              {MODELS.map(model => (
+                <div key={model.id}>
+                  <dt>{model.name}</dt>
+                  <dd>{(downloads.get(model.id) ?? 0).toLocaleString()}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        </>
+      ) : !failed && (
+        <div className="stats-panel stats-loading" role="status">Loading stats…</div>
+      )}
+    </main>
   );
 }

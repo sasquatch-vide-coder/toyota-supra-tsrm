@@ -20,6 +20,18 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Site statistics
+
+The `/stats` dashboard uses the server's Supabase connection when configured.
+For a local preview without database credentials, set the following in `.env.local` and restart Next.js.
+
+```dotenv
+TSRM_STATS_PREVIEW_URL=https://tsrm.sasquatchvc.com/api/stats
+```
+
+The preview reads the public site's statistics. Only the selected time period is sent.
+Without either data source, the dashboard shows an unavailable message and a retry button.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

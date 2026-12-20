@@ -10,7 +10,7 @@ interface CompareViewProps {
   section: string;
   sectionName: string;
   page: number;
-  totalPages: number;
+  pageNumbers: number[];
   data: PageData;
   originalSrc: string;
 }
@@ -20,10 +20,11 @@ export default function CompareView({
   section,
   sectionName,
   page,
-  totalPages,
+  pageNumbers,
   data,
   originalSrc,
 }: CompareViewProps) {
+  const index = pageNumbers.indexOf(page);
   const [syncScroll, setSyncScroll] = useState(true);
   const leftRef = useRef<HTMLDivElement>(null);
   const rightRef = useRef<HTMLDivElement>(null);
@@ -51,7 +52,7 @@ export default function CompareView({
   );
 
   return (
-    <div className="h-screen flex flex-col" style={{ background: "var(--color-surface)" }}>
+    <div className="h-full flex flex-col" style={{ background: "var(--color-surface)" }}>
       <div
         className="flex flex-col md:flex-row items-center justify-between gap-2 md:gap-0 px-4 py-2"
         style={{
@@ -68,7 +69,7 @@ export default function CompareView({
             Back to page
           </Link>
           <span className="text-sm" style={{ color: "var(--color-text-muted)" }}>
-            {sectionName} — Page {page}/{totalPages}
+            {sectionName} — Page {page}/{pageNumbers.at(-1)}
           </span>
         </div>
 
@@ -88,9 +89,9 @@ export default function CompareView({
           </label>
 
           <div className="flex gap-2">
-            {page > 1 && (
+            {index > 0 && (
               <Link
-                href={`/${model}/tsrm/compare/${section}/${page - 1}`}
+                href={`/${model}/tsrm/compare/${section}/${pageNumbers[index - 1]}`}
                 className="px-3 py-1 text-sm rounded"
                 style={{
                   border: "1px solid var(--color-border)",
@@ -100,9 +101,9 @@ export default function CompareView({
                 Prev
               </Link>
             )}
-            {page < totalPages && (
+            {index < pageNumbers.length - 1 && (
               <Link
-                href={`/${model}/tsrm/compare/${section}/${page + 1}`}
+                href={`/${model}/tsrm/compare/${section}/${pageNumbers[index + 1]}`}
                 className="px-3 py-1 text-sm rounded"
                 style={{
                   border: "1px solid var(--color-border)",
@@ -118,7 +119,7 @@ export default function CompareView({
 
       <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
         <div
-          className="w-full md:w-1/2 flex flex-col"
+          className="w-full md:w-1/2 flex flex-col flex-1 min-h-0 min-w-0"
           style={{
             borderBottom: "1px solid var(--color-border)",
           }}
@@ -151,7 +152,7 @@ export default function CompareView({
         </div>
 
         <div
-          className="w-full md:w-1/2 flex flex-col"
+          className="w-full md:w-1/2 flex flex-col flex-1 min-h-0 min-w-0"
           style={{ borderLeft: "1px solid var(--color-border)" }}
         >
           <div

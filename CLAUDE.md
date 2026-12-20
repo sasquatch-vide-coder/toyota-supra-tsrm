@@ -107,10 +107,14 @@ python scripts/ingest_to_supabase.py --model mk2
 Upserts page content into `manual_pages` table for search.
 
 ### 6. Build download archives
+Install the website dependencies, including dev dependencies, before building the offline reader. Run from the repository root.
 ```bash
+npm ci --prefix website
 python scripts/build_downloads.py --all
 ```
-Generates per-model ZIP files with all images and an offline HTML viewer. Output: `website/public/downloads/*.zip` + `manifest.json`. Only needs to run when content changes (new images processed), not on every deploy. ZIP files are gitignored (~1-2 GB each).
+For a viewer or search update, run `python scripts/build_downloads.py --all --reuse-scans` to preserve the full-resolution scans in existing ZIPs. Use the regular build above when replacing the scans. Either command accepts `--model mk3` in place of `--all` for a single model.
+
+The script bundles the shared React reader, artwork, fonts and OCR text in each archive. It updates `website/public/downloads/manifest.json` for the next website build. The ZIPs are gitignored and must be transferred separately or rebuilt on the destination. Extract the complete archive and open `viewer.html` in a browser to verify it offline.
 
 ### 7. Deploy
 ```bash

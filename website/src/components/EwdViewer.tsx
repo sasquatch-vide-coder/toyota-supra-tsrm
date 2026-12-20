@@ -1,289 +1,124 @@
 "use client";
 
 import Image from "next/image";
-import { useRef, useState, useCallback, useEffect } from "react";
+import { Maximize, Minus, Plus, RotateCw, Text } from "lucide-react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 
-interface EwdViewerProps {
-  src: string;
-  alt: string;
-}
+interface Point { x: number; y: number }
+const origin = { x: 0, y: 0 };
+const fit = { zoom: 1, pan: origin };
+const maxZoom = 5;
+const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
-export default function EwdViewer({ src, alt }: EwdViewerProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
+export default function EwdViewer({ src, alt }: { src: string; alt: string }) {
+  const stage = useRef<HTMLDivElement>(null);
+  const image = useRef<HTMLImageElement>(null);
+  const fingers = useRef(new Map<number, Point>());
+  const [turns, setTurns] = useState(0);
+  const [view, setView] = useState(fit);
   const [dragging, setDragging] = useState(false);
-  const dragStart = useRef({ x: 0, y: 0 });
-  const panStart = useRef({ x: 0, y: 0 });
-  const zoomRef = useRef(1);
-  const panRef = useRef({ x: 0, y: 0 });
-  const lastPinchDist = useRef<number | null>(null);
-  const pinchZoomStart = useRef(1);
+  const sideways = turns % 2 === 1;
 
-  const MIN_ZOOM = 1;
-  const MAX_ZOOM = 5;
-
-  const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
-
-  // Keep refs in sync
-  useEffect(() => { zoomRef.current = zoom; }, [zoom]);
-  useEffect(() => { panRef.current = pan; }, [pan]);
-
-  // ── Mouse wheel zoom ──
-  const handleWheel = useCallback(
-    (e: React.WheelEvent) => {
-      e.preventDefault();
-      const delta = e.deltaY > 0 ? 0.9 : 1.1;
-      setZoom((z) => {
-        const next = clampZoom(z * delta);
-        if (next === MIN_ZOOM) setPan({ x: 0, y: 0 });
-        return next;
-      });
-    },
-    []
-  );
-
-  // ── Mouse/pen drag (not touch — touch handled in useEffect) ──
-  const handlePointerDown = useCallback(
-    (e: React.PointerEvent) => {
-      if (e.pointerType === "touch") return;
-      if (zoom <= MIN_ZOOM) return;
-      setDragging(true);
-      dragStart.current = { x: e.clientX, y: e.clientY };
-      panStart.current = { ...pan };
-      (e.target as HTMLElement).setPointerCapture(e.pointerId);
-    },
-    [zoom, pan]
-  );
-
-  const handlePointerMove = useCallback(
-    (e: React.PointerEvent) => {
-      if (e.pointerType === "touch") return;
-      if (!dragging) return;
-      setPan({
-        x: panStart.current.x + (e.clientX - dragStart.current.x) / zoom,
-        y: panStart.current.y + (e.clientY - dragStart.current.y) / zoom,
-      });
-    },
-    [dragging, zoom]
-  );
-
-  const handlePointerUp = useCallback((e: React.PointerEvent) => {
-    if (e.pointerType === "touch") return;
-    setDragging(false);
-  }, []);
-
-  // ── Double-click/tap: toggle zoom ──
-  const handleDoubleClick = useCallback(() => {
-    setZoom((z) => {
-      if (z > MIN_ZOOM) {
-        setPan({ x: 0, y: 0 });
-        return MIN_ZOOM;
-      }
-      return 2.5;
-    });
-  }, []);
-
-  // ── Touch events: pinch-to-zoom + single-finger pan ──
   useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-
-    const getDist = (t1: Touch, t2: Touch) => {
-      const dx = t1.clientX - t2.clientX;
-      const dy = t1.clientY - t2.clientY;
-      return Math.sqrt(dx * dx + dy * dy);
-    };
-
-    const onTouchStart = (e: TouchEvent) => {
-      if (e.touches.length === 2) {
-        e.preventDefault();
-        lastPinchDist.current = getDist(e.touches[0], e.touches[1]);
-        pinchZoomStart.current = zoomRef.current;
-      } else if (e.touches.length === 1 && zoomRef.current > MIN_ZOOM) {
-        e.preventDefault();
-        setDragging(true);
-        dragStart.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-        panStart.current = { ...panRef.current };
-      }
-    };
-
-    const onTouchMove = (e: TouchEvent) => {
-      if (e.touches.length === 2 && lastPinchDist.current !== null) {
-        e.preventDefault();
-        const dist = getDist(e.touches[0], e.touches[1]);
-        const scale = dist / lastPinchDist.current;
-        const next = clampZoom(pinchZoomStart.current * scale);
-        setZoom(next);
-        if (next === MIN_ZOOM) setPan({ x: 0, y: 0 });
-      } else if (e.touches.length === 1 && zoomRef.current > MIN_ZOOM) {
-        e.preventDefault();
-        setPan({
-          x: panStart.current.x + (e.touches[0].clientX - dragStart.current.x) / zoomRef.current,
-          y: panStart.current.y + (e.touches[0].clientY - dragStart.current.y) / zoomRef.current,
-        });
-      }
-    };
-
-    const onTouchEnd = (e: TouchEvent) => {
-      if (e.touches.length < 2) lastPinchDist.current = null;
-      if (e.touches.length === 0) setDragging(false);
-    };
-
-    const preventWheel = (e: WheelEvent) => e.preventDefault();
-
-    el.addEventListener("touchstart", onTouchStart, { passive: false });
-    el.addEventListener("touchmove", onTouchMove, { passive: false });
-    el.addEventListener("touchend", onTouchEnd);
-    el.addEventListener("wheel", preventWheel, { passive: false });
-
-    return () => {
-      el.removeEventListener("touchstart", onTouchStart);
-      el.removeEventListener("touchmove", onTouchMove);
-      el.removeEventListener("touchend", onTouchEnd);
-      el.removeEventListener("wheel", preventWheel);
-    };
+    const el = stage.current;
+    const preventScroll = (event: WheelEvent) => event.preventDefault();
+    el?.addEventListener("wheel", preventScroll, { passive: false });
+    return () => el?.removeEventListener("wheel", preventScroll);
   }, []);
+
+  // Keep the point under the cursor or between both fingers still while zooming.
+  function changeView(factor: number, from = origin, to = from) {
+    const el = stage.current;
+    const scan = image.current;
+    if (!el || !scan?.naturalWidth) return;
+    const width = sideways ? scan.naturalHeight : scan.naturalWidth;
+    const height = sideways ? scan.naturalWidth : scan.naturalHeight;
+    const clamp = (v: number, limit: number) => Math.max(-limit, Math.min(limit, v));
+
+    const stageWidth = el.clientWidth;
+    const stageHeight = el.clientHeight;
+    const scale = Math.min(stageWidth / width, stageHeight / height);
+    setView(previous => {
+      const zoom = Math.min(maxZoom, Math.max(1, previous.zoom * factor));
+      if (zoom === 1) return fit;
+      const ratio = zoom / previous.zoom;
+      const xLimit = Math.max(0, (width * scale * zoom - stageWidth) / 2);
+      const yLimit = Math.max(0, (height * scale * zoom - stageHeight) / 2);
+      return {
+        zoom,
+        pan: {
+          x: clamp(to.x + (previous.pan.x - from.x) * ratio, xLimit),
+          y: clamp(to.y + (previous.pan.y - from.y) * ratio, yLimit),
+        },
+      };
+    });
+  }
+
+  function point(event: React.MouseEvent<HTMLDivElement>) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return { x: event.clientX - rect.left - rect.width / 2, y: event.clientY - rect.top - rect.height / 2 };
+  }
+
+  function move(event: PointerEvent<HTMLDivElement>) {
+    const pointers = fingers.current;
+    const before = pointers.get(event.pointerId);
+    if (!before) return;
+    const after = point(event);
+    pointers.set(event.pointerId, after);
+    if (pointers.size === 1) {
+      if (view.zoom > 1) changeView(1, before, after);
+    } else if (pointers.size === 2) {
+      const other = Array.from(pointers.values()).find(p => p !== after)!;
+      const center = (p: Point) => ({ x: (other.x + p.x) / 2, y: (other.y + p.y) / 2 });
+      changeView(distance(other, after) / Math.max(1, distance(other, before)), center(before), center(after));
+    }
+  }
 
   return (
-    <div style={{ position: "relative", height: "100%", display: "flex", flexDirection: "column" }}>
+    <div className="scan-viewer">
       <div
-        ref={containerRef}
-        onWheel={handleWheel}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onDoubleClick={handleDoubleClick}
-        style={{
-          flex: 1,
-          minHeight: 0,
-          overflow: "hidden",
-          cursor: zoom > MIN_ZOOM ? (dragging ? "grabbing" : "grab") : "zoom-in",
-          border: "1px solid var(--color-border)",
-          boxShadow: "0 4px 24px rgba(0,0,0,0.25)",
-          background: "var(--color-surface)",
-          touchAction: "none",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
+        ref={stage}
+        className="scan-stage"
+        style={{ cursor: view.zoom === 1 ? "zoom-in" : dragging ? "grabbing" : "grab" }}
+        onWheel={e => changeView(e.deltaY > 0 ? 0.9 : 1.1, point(e))}
+        onPointerDown={e => {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          fingers.current.set(e.pointerId, point(e));
+          setDragging(true);
         }}
+        onPointerMove={move}
+        onLostPointerCapture={e => {
+          fingers.current.delete(e.pointerId);
+          if (!fingers.current.size) setDragging(false);
+        }}
+        onDoubleClick={e => view.zoom > 1 ? setView(fit) : changeView(2.5, point(e))}
       >
-        {/* Zoom/pan is applied to this wrapper; next/image serves resized WebP (LCP). */}
-        <div
-          style={{
-            position: "relative",
-            width: "100%",
-            height: "100%",
-            transformOrigin: "center center",
-            transform: `scale(${zoom}) translate(${pan.x}px, ${pan.y}px)`,
-            transition: dragging ? "none" : "transform 0.15s ease-out",
-            userSelect: "none",
-          }}
-        >
-          <Image
-            src={src}
-            alt={alt}
-            fill
-            priority
-            quality={85}
-            sizes="100vw"
-            draggable={false}
-            style={{ objectFit: "contain" }}
-          />
+        <div style={{
+          position: "relative",
+          width: sideways ? "100cqh" : "100%",
+          height: sideways ? "100cqw" : "100%",
+          transform: `translate(${view.pan.x}px, ${view.pan.y}px) scale(${view.zoom}) rotate(${turns * 90}deg)`,
+        }}>
+          <Image ref={image} src={src} alt={alt} fill priority quality={85} sizes="100vw" draggable={false} style={{ objectFit: "contain" }} />
         </div>
       </div>
-
-      {/* Zoom controls — larger touch targets */}
-      <div
-        style={{
-          position: "absolute",
-          bottom: "12px",
-          right: "12px",
-          display: "flex",
-          alignItems: "center",
-          gap: "2px",
-          background: "var(--color-surface-highest)",
-          padding: "2px 6px",
-          fontFamily: "'Space Grotesk', var(--font-space-grotesk), sans-serif",
-          fontSize: "12px",
-          color: "var(--color-text)",
-          letterSpacing: "0.05em",
-          borderRadius: "4px",
-          border: "1px solid var(--color-border)",
-          userSelect: "none",
-        }}
-      >
-        <button
-          onClick={() => {
-            setZoom((z) => {
-              const next = Math.max(MIN_ZOOM, z / 1.3);
-              if (next <= MIN_ZOOM) setPan({ x: 0, y: 0 });
-              return next;
-            });
-          }}
-          style={{
-            background: "none",
-            border: "none",
-            color: "var(--color-text)",
-            cursor: "pointer",
-            fontSize: "20px",
-            padding: "6px 10px",
-            lineHeight: 1,
-            minWidth: "36px",
-            minHeight: "36px",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          −
-        </button>
-        <span style={{
-          color: zoom > MIN_ZOOM ? "var(--color-secondary)" : "var(--color-text-muted)",
-          minWidth: "44px",
-          textAlign: "center",
-        }}>
-          {Math.round(zoom * 100)}%
-        </span>
-        <button
-          onClick={() => setZoom((z) => Math.min(MAX_ZOOM, z * 1.3))}
-          style={{
-            background: "none",
-            border: "none",
-            color: "var(--color-text)",
-            cursor: "pointer",
-            fontSize: "20px",
-            padding: "6px 10px",
-            lineHeight: 1,
-            minWidth: "36px",
-            minHeight: "36px",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          +
-        </button>
-        {zoom > MIN_ZOOM && (
-          <button
-            onClick={() => { setZoom(MIN_ZOOM); setPan({ x: 0, y: 0 }); }}
-            style={{
-              background: "none",
-              border: "none",
-              color: "var(--color-secondary)",
-              cursor: "pointer",
-              fontSize: "10px",
-              padding: "6px 10px",
-              fontFamily: "'Space Grotesk', var(--font-space-grotesk), sans-serif",
-              letterSpacing: "0.1em",
-              minHeight: "36px",
-              display: "flex",
-              alignItems: "center",
-            }}
-          >
-            RESET
-          </button>
-        )}
+      <div className="scan-tools">
+        <button className="icon-btn" aria-label="Zoom out" disabled={view.zoom <= 1} onClick={() => changeView(1 / 1.3)}><Minus size={19} /></button>
+        <span>{Math.round(view.zoom * 100)}%</span>
+        <button className="icon-btn" aria-label="Zoom in" disabled={view.zoom >= maxZoom} onClick={() => changeView(1.3)}><Plus size={19} /></button>
+        <button className="icon-btn" aria-label="Fit page" title="Fit page" onClick={() => setView(fit)}><Maximize size={17} /></button>
+        <button className="icon-btn" aria-label="Rotate clockwise" title="Rotate clockwise" onClick={() => {
+          setTurns(t => (t + 1) % 4);
+          setView(fit);
+        }}><RotateCw size={18} /></button>
+        <button className="transcript-link" onClick={() => {
+          const details = document.querySelector<HTMLDetailsElement>("#transcript");
+          if (details) {
+            details.open = true;
+            details.scrollIntoView({ block: "start" });
+            details.querySelector("summary")?.focus({ preventScroll: true });
+          }
+        }}><Text size={18} /> Page text</button>
       </div>
     </div>
   );

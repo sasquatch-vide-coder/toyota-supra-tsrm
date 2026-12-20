@@ -1,186 +1,154 @@
-"""Build downloadable ZIP archives with images and offline HTML viewer."""
+"""Package the shared workshop reader, local search data and full manual scans."""
 
 from __future__ import annotations
 
 import argparse
 import json
-import os
+import shutil
+import subprocess
+import tempfile
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCRIPTS_DIR = Path(__file__).resolve().parent
-ROOT_DIR = SCRIPTS_DIR.parent
+ROOT_DIR = Path(__file__).resolve().parents[1]
 WEBSITE_DIR = ROOT_DIR / "website"
 CONTENT_DIR = WEBSITE_DIR / "src" / "content"
-IMAGES_DIR = WEBSITE_DIR / "public" / "images"
-OUTPUT_DIR = WEBSITE_DIR / "public" / "downloads"
-TEMPLATE_PATH = SCRIPTS_DIR / "templates" / "viewer_template.html"
-
-MODELS = {
-    "mk2": {"name": "MK2 Supra", "year": "1982\u20131986", "generation": "A60"},
-    "mk3": {"name": "MK3 Supra", "year": "1986.5\u20131992", "generation": "A70"},
-    "mk4": {"name": "MK4 Supra", "year": "1993\u20132002", "generation": "A80"},
-}
-
-# Content directory names for each doc type per model
-DOC_DIRS = {
-    "mk2": {"tsrm": "mk2", "ewd": "mk2-ewd"},
-    "mk3": {"tsrm": "mk3", "ewd": "mk3-ewd"},
-    "mk4": {"tsrm": "mk4", "ewd": "mk4-ewd"},
-}
+PUBLIC_DIR = WEBSITE_DIR / "public"
+OUTPUT_DIR = PUBLIC_DIR / "downloads"
+MODELS = ("mk2", "mk3", "mk4")
+LICENSES = (
+    "react", "react-dom", "scheduler", "lucide-react", "tailwindcss",
+    "@fontsource-variable/inter", "@fontsource/barlow-condensed", "@fontsource/racing-sans-one",
+)
+PNG_HEADER = b"\x89PNG\r\n\x1a\n"
 
 
-def load_sections(content_dir_name: str) -> list:
-    """Load sections.json for a content directory."""
-    path = CONTENT_DIR / content_dir_name / "sections.json"
-    if path.exists():
-        return json.loads(path.read_text(encoding="utf-8"))
-    return []
+def bundle_template() -> str:
+    """Build the JS and CSS once per run, including the reader's fonts."""
+    return subprocess.run(
+        ["node", "offline/build.mjs"], cwd=WEBSITE_DIR, check=True,
+        stdout=subprocess.PIPE, encoding="utf-8",
+    ).stdout
 
 
-def build_viewer_html(model: str, tsrm_sections: list, ewd_sections: list) -> str:
-    """Generate the self-contained HTML viewer for a model."""
-    template = TEMPLATE_PATH.read_text(encoding="utf-8")
-
-    model_info = MODELS[model]
-    html = template.replace("{{MODEL_INFO}}", json.dumps(model_info))
-    html = html.replace("{{MODEL_NAME}}", model_info["name"])
-    html = html.replace("{{TSRM_SECTIONS}}", json.dumps(tsrm_sections))
-    html = html.replace("{{EWD_SECTIONS}}", json.dumps(ewd_sections))
-
-    return html
-
-
-def add_images_to_zip(zf: zipfile.ZipFile, images_dir: Path, zip_prefix: str) -> int:
-    """Add all PNG images from a directory tree to the ZIP. Returns image count."""
-    count = 0
-    if not images_dir.exists():
-        return 0
-
-    for section_dir in sorted(images_dir.iterdir()):
-        if not section_dir.is_dir():
-            continue
-        section_code = section_dir.name
-        png_files = sorted(section_dir.glob("*.png"))
-        for png in png_files:
-            arcname = f"{zip_prefix}/{section_code}/{png.name}"
-            zf.write(png, arcname)
-            count += 1
-        if png_files:
-            print(f"    {section_code}: {len(png_files)} images")
-
-    return count
+def load_library(model: str) -> dict:
+    library = {"model": model}
+    for doc, directory in (("tsrm", model), ("ewd", f"{model}-ewd")):
+        root = CONTENT_DIR / directory
+        sections = json.loads((root / "sections.json").read_text(encoding="utf-8"))
+        if not sections:
+            raise ValueError(f"No sections in {root}")
+        for section in sections:
+            # Printed numbering can skip pages. Keep the same order and counts as the site.
+            section["pages"] = len(section["page_index"])
+            for page in section["page_index"]:
+                path = root / section["code"] / f"{page['page']}.json"
+                page["text"] = json.loads(path.read_text(encoding="utf-8")).get("ocr_text") or ""
+        library[doc] = sections
+    return library
 
 
-def build_zip(model: str) -> dict | None:
-    """Build ZIP archive for one model. Returns manifest entry or None."""
-    if model not in MODELS:
-        print(f"Unknown model: {model}")
-        return None
+def build_viewer_html(template: str, library: dict) -> str:
+    data = json.dumps(library, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+    return template.replace("{{MODEL_NAME}}", f"{library['model'].upper()} Supra").replace("{{LIBRARY}}", data)
 
-    doc_dirs = DOC_DIRS[model]
-    tsrm_sections = load_sections(doc_dirs["tsrm"])
-    ewd_sections = load_sections(doc_dirs["ewd"])
 
-    if not tsrm_sections and not ewd_sections:
-        print(f"No content found for {model}, skipping")
-        return None
+def write_assets(zf: zipfile.ZipFile, folder: str, model: str) -> None:
+    for kind in ("hero", "profile"):
+        filename = f"workshop/{model}-{kind}.webp"
+        zf.write(PUBLIC_DIR / filename, f"{folder}/{filename}")
+    zf.write(WEBSITE_DIR / "src/app/icon.svg", f"{folder}/workshop/icon.svg")
+    for package in LICENSES:
+        license_path = WEBSITE_DIR / "node_modules" / package / "LICENSE"
+        zf.write(license_path, f"{folder}/licenses/{package.split('/')[-1]}.txt", zipfile.ZIP_DEFLATED)
 
-    folder_name = f"{MODELS[model]['name'].replace(' ', '-')}-Manual"
-    zip_filename = f"{folder_name}.zip"
-    zip_path = OUTPUT_DIR / zip_filename
 
-    print(f"\nBuilding {zip_filename}...")
+def copy_scan(zf: zipfile.ZipFile, name: str, source) -> None:
+    # Fail the build if an image is missing or still a Git LFS pointer.
+    header = source.read(len(PNG_HEADER))
+    if header != PNG_HEADER:
+        raise ValueError(f"Not a PNG scan: {name}")
+    with zf.open(name, "w") as target:
+        target.write(header)
+        shutil.copyfileobj(source, target, length=1024 * 1024)
 
-    # Generate viewer HTML
-    viewer_html = build_viewer_html(model, tsrm_sections, ewd_sections)
 
-    total_images = 0
-    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_STORED) as zf:
-        # Add viewer.html
-        zf.writestr(f"{folder_name}/viewer.html", viewer_html)
+def write_scans(zf: zipfile.ZipFile, folder: str, model: str, previous: Path | None) -> None:
+    if previous is not None:
+        # A viewer-only update retains the archived resolution, including older high-res scans.
+        with zipfile.ZipFile(previous) as old:
+            for info in old.infolist():
+                name = info.filename
+                if name.startswith((f"{folder}/tsrm/", f"{folder}/ewd/")) and name.endswith(".png"):
+                    with old.open(info) as scan:
+                        copy_scan(zf, name, scan)
+        return
 
-        # Add TSRM images
-        tsrm_images_dir = IMAGES_DIR / doc_dirs["tsrm"]
-        if tsrm_sections and tsrm_images_dir.exists():
-            print(f"  Adding TSRM images from {tsrm_images_dir.name}/...")
-            count = add_images_to_zip(zf, tsrm_images_dir, f"{folder_name}/tsrm")
-            total_images += count
-            print(f"  TSRM total: {count} images")
+    for doc, directory in (("tsrm", model), ("ewd", f"{model}-ewd")):
+        root = PUBLIC_DIR / "images" / directory
+        for png in sorted(root.glob("*/*.png")):
+            name = f"{folder}/{doc}/{png.relative_to(root).as_posix()}"
+            with png.open("rb") as scan:
+                copy_scan(zf, name, scan)
 
-        # Add EWD images
-        ewd_images_dir = IMAGES_DIR / doc_dirs["ewd"]
-        if ewd_sections and ewd_images_dir.exists():
-            print(f"  Adding EWD images from {ewd_images_dir.name}/...")
-            count = add_images_to_zip(zf, ewd_images_dir, f"{folder_name}/ewd")
-            total_images += count
-            print(f"  EWD total: {count} images")
 
-    file_size = zip_path.stat().st_size
-    size_str = format_bytes(file_size)
-    print(f"  Created {zip_filename}: {size_str} ({total_images} images)")
+def build_zip(model: str, template: str, staging: Path, reuse_scans: bool) -> dict:
+    folder = f"{model.upper()}-Supra-Manual"
+    filename = f"{folder}.zip"
+    path = staging / filename
+    print(f"Building {filename}...", flush=True)
+    library = load_library(model)
+    expected = {
+        f"{folder}/{doc}/{s['code']}/{s['code']}_{p['page']:03d}.png"
+        for doc in ("tsrm", "ewd") for s in library[doc] for p in s["page_index"]
+    }
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr(f"{folder}/viewer.html", build_viewer_html(template, library), zipfile.ZIP_DEFLATED)
+        write_assets(zf, folder, model)
+        write_scans(zf, folder, model, OUTPUT_DIR / filename if reuse_scans else None)
+        missing = expected.difference(zf.namelist())
+        if missing:
+            raise ValueError(f"{len(missing)} missing scans, including {min(missing)}")
+        count = sum(name.endswith(".png") for name in zf.namelist())
 
+    size = path.stat().st_size
+    print(f"  {len(expected)} indexed pages, {count} images, {size:,} bytes", flush=True)
     return {
-        "filename": zip_filename,
-        "size": file_size,
-        "images": total_images,
+        "filename": filename,
+        "size": size,
+        "images": count,
         "built": datetime.now(timezone.utc).isoformat(),
     }
 
 
-def format_bytes(b: int) -> str:
-    if b >= 1_000_000_000:
-        return f"{b / 1_000_000_000:.1f} GB"
-    if b >= 1_000_000:
-        return f"{b / 1_000_000:.0f} MB"
-    return f"{b} B"
-
-
-def write_manifest(manifest: dict) -> None:
-    """Write manifest.json with download metadata."""
-    manifest_path = OUTPUT_DIR / "manifest.json"
-
-    # Merge with existing manifest if present
-    if manifest_path.exists():
-        try:
-            existing = json.loads(manifest_path.read_text(encoding="utf-8"))
-            existing.update(manifest)
-            manifest = existing
-        except (json.JSONDecodeError, ValueError):
-            pass
-
-    manifest_path.write_text(
-        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
-    print(f"\nManifest written to {manifest_path}")
-
-
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Build downloadable ZIP archives")
-    parser.add_argument("--model", help="Build for one model (mk2, mk3, mk4)")
-    parser.add_argument("--all", action="store_true", help="Build for all models")
+    parser = argparse.ArgumentParser(description=__doc__)
+    models = parser.add_mutually_exclusive_group(required=True)
+    models.add_argument("--model", choices=MODELS, help="Build one model")
+    models.add_argument("--all", action="store_true", help="Build all three models")
+    parser.add_argument("--reuse-scans", action="store_true",
+                        help="Refresh the viewer and OCR while keeping scans from the existing ZIPs")
     args = parser.parse_args()
 
-    if not args.model and not args.all:
-        parser.error("Specify --model or --all")
-
-    # Create output directory
+    template = bundle_template()
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    manifest_path = OUTPUT_DIR / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {}
+    selected = MODELS if args.all else (args.model,)
 
-    models_to_build = list(MODELS.keys()) if args.all else [args.model]
-    manifest = {}
-
-    for model in models_to_build:
-        entry = build_zip(model)
-        if entry:
-            manifest[model] = entry
-
-    if manifest:
-        write_manifest(manifest)
-
-    print("\nDone!")
+    # Build and validate every selected archive before replacing any available download.
+    with tempfile.TemporaryDirectory(dir=OUTPUT_DIR) as temp:
+        staging = Path(temp)
+        for model in selected:
+            manifest[model] = build_zip(model, template, staging, args.reuse_scans)
+        staged_manifest = staging / "manifest.json"
+        staged_manifest.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        for model in selected:
+            filename = manifest[model]["filename"]
+            (staging / filename).replace(OUTPUT_DIR / filename)
+        staged_manifest.replace(manifest_path)
+    print(f"Updated {manifest_path}")
 
 
 if __name__ == "__main__":

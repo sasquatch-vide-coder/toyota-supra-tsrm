@@ -85,7 +85,7 @@ export async function GET(
   const md = [
     `# ${title}`,
     "",
-    `**${shortName(modelDef)} Toyota Supra (${modelDef.generation}) — ${docLabel} — ${sectionInfo.name} (${section}), page ${pageNum} of ${sectionInfo.pages}**`,
+    `**${shortName(modelDef)} Toyota Supra (${modelDef.generation}) — ${docLabel} — ${sectionInfo.name} (${section}), page ${pageNum} of ${index.at(-1)?.page ?? sectionInfo.pages}**`,
     "",
     `- Page: ${body.url}`,
     `- Image: ${image}`,

@@ -1,5 +1,4 @@
-import fs from "fs";
-import path from "path";
+import archiveManifest from "../../public/downloads/manifest.json";
 
 interface DownloadManifestEntry {
   size: number;
@@ -7,6 +6,8 @@ interface DownloadManifestEntry {
   built: string;
   filename: string;
 }
+
+const manifest: Record<string, DownloadManifestEntry> = archiveManifest;
 
 export interface DownloadInfo {
   url: string;
@@ -23,25 +24,12 @@ function formatBytes(bytes: number): string {
 }
 
 export function getDownloadInfo(model: string): DownloadInfo | null {
-  const manifestPath = path.join(
-    process.cwd(),
-    "public",
-    "downloads",
-    "manifest.json"
-  );
-  try {
-    const manifest: Record<string, DownloadManifestEntry> = JSON.parse(
-      fs.readFileSync(manifestPath, "utf-8")
-    );
-    const entry = manifest[model];
-    if (!entry) return null;
-    return {
-      url: `/downloads/${entry.filename}`,
-      sizeFormatted: formatBytes(entry.size),
-      images: entry.images,
-      filename: entry.filename,
-    };
-  } catch {
-    return null;
-  }
+  if (!Object.hasOwn(manifest, model)) return null;
+  const entry = manifest[model];
+  return {
+    url: `/downloads/${entry.filename}`,
+    sizeFormatted: formatBytes(entry.size),
+    images: entry.images,
+    filename: entry.filename,
+  };
 }

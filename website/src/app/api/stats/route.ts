@@ -6,7 +6,24 @@ const cache = new Map<string, { data: object; ts: number }>();
 const CACHE_TTL = 60_000;
 
 export async function GET(request: NextRequest) {
-  const period = request.nextUrl.searchParams.get("period") || "today";
+  const requested = request.nextUrl.searchParams.get("period");
+  const period = requested === "7d" || requested === "30d" || requested === "all" ? requested : "today";
+
+  // A preview can read the existing public dashboard without sharing database credentials.
+  if (!supabaseAdmin) {
+    const previewUrl = process.env.TSRM_STATS_PREVIEW_URL;
+    if (previewUrl) {
+      try {
+        const url = new URL(previewUrl);
+        url.searchParams.set("period", period);
+        const response = await fetch(url, { signal: AbortSignal.timeout(10_000), cache: "no-store" });
+        if (response.ok) return NextResponse.json(await response.json());
+      } catch {
+        console.error("Unable to reach the stats preview feed");
+      }
+    }
+    return NextResponse.json({ error: "Analytics unavailable" }, { status: 503 });
+  }
 
   // Check cache
   const cached = cache.get(period);

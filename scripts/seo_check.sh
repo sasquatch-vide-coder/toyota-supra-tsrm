@@ -14,10 +14,13 @@ head_tags() { curl -sS "$BASE$1" | grep -o '<head>.*</head>' | sed 's/></>\n</g'
 
 echo "== $BASE"
 
-for u in / /mk2 /mk3 /mk4 /mk3/tsrm /mk3/ewd /mk3/fixes /mk3/tsrm/EM /mk3/tsrm/EM/1 /mk3/ewd/INTRO/1 /sitemap.xml /robots.txt /llms.txt; do
+for u in / /mk2 /mk3 /mk4 /mk3/tsrm /mk3/ewd /search /mk3/tsrm/EM /mk3/tsrm/EM/1 /mk3/ewd/INTRO/1 /sitemap.xml /robots.txt /llms.txt; do
   code=$(curl -sS -o /dev/null -w "%{http_code}" "$BASE$u")
   check "$u -> $code" $([ "$code" = "200" ]; echo $?)
 done
+
+redirect=$(curl -sS -o /dev/null -w "%{http_code} %{redirect_url}" "$BASE/mk3/fixes")
+check "retired fixes redirect to /mk3" $([ "$redirect" = "308 $BASE/mk3" ]; echo $?)
 
 echo "== hub page /mk3"
 H=$(head_tags /mk3)

@@ -1,4 +1,9 @@
+"use client";
+
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
+import { SaveButton } from "./Bookmarks";
 
 interface NavLink {
   section: string;
@@ -6,100 +11,53 @@ interface NavLink {
   sectionName?: string;
 }
 
-interface PageNavBarProps {
+export default function PageNavBar({ model, docType, section, sectionName, pageNum, pageNumbers, prevLink, nextLink, pageTitle }: {
   model: string;
   docType: "tsrm" | "ewd";
   section: string;
   sectionName: string;
   pageNum: number;
-  totalPages: number;
+  pageNumbers: number[];
   prevLink: NavLink | null;
   nextLink: NavLink | null;
-  /** Page-specific heading (OCR title); read by crawlers/screen readers inside the h1. */
   pageTitle?: string;
-}
+}) {
+  const router = useRouter();
+  const base = `/${model}/${docType}`;
+  const sectionPath = `${base}/${section}`;
 
-export default function PageNavBar({
-  model,
-  docType,
-  section,
-  sectionName,
-  pageNum,
-  totalPages,
-  prevLink,
-  nextLink,
-  pageTitle,
-}: PageNavBarProps) {
-  const basePath = `/${model}/${docType}`;
-
-  const navButtonStyle: React.CSSProperties = {
-    fontFamily: "'Space Grotesk', var(--font-space-grotesk), sans-serif",
-    fontSize: "10px",
-    fontWeight: 700,
-    letterSpacing: "0.15em",
-    textTransform: "uppercase",
-    color: "var(--color-text-muted)",
-    background: "var(--color-surface-highest)",
-    padding: "6px 12px",
-    textDecoration: "none",
-    borderRadius: "2px",
-    display: "flex",
-    alignItems: "center",
-    gap: "6px",
-    transition: "background-color 0.2s, color 0.2s",
-  };
+  function step(link: NavLink | null, next: boolean) {
+    const icon = next ? <ChevronRight size={20} /> : <ChevronLeft size={20} />;
+    if (!link) return <button className="icon-btn" disabled>{icon}</button>;
+    return (
+      <Link href={`${base}/${link.section}/${link.page}`} className="icon-btn"
+        aria-label={next ? "Next page" : "Previous page"} title={`${link.section}-${link.page}`}>
+        {icon}
+      </Link>
+    );
+  }
 
   return (
-    <div
-      style={{
-        display: "flex",
-        justifyContent: "space-between",
-        alignItems: "center",
-        padding: "8px 16px",
-        background: "var(--color-surface-high)",
-        flexShrink: 0,
-        borderBottom: "1px solid var(--color-border-faint)",
-      }}
-    >
-      {/* Prev */}
-      {prevLink ? (
-        <Link href={`${basePath}/${prevLink.section}/${prevLink.page}`} style={navButtonStyle}>
-          ← {prevLink.sectionName ? prevLink.section : `p.${String(prevLink.page).padStart(3, "0")}`}
-        </Link>
-      ) : (
-        <span />
-      )}
-
-      {/* Center info */}
-      <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-        <h1 style={{ margin: 0, fontFamily: "'Space Grotesk', var(--font-space-grotesk), sans-serif", fontSize: "13px", fontWeight: 700, textTransform: "uppercase", letterSpacing: "-0.01em" }}>
-          <span style={{ color: "var(--color-secondary)" }}>{section}</span>
-          <span style={{ color: "var(--color-text-faint)", margin: "0 6px" }}>/</span>
-          <span style={{ color: "var(--color-text-muted)" }}>{sectionName}</span>
-          <span className="sr-only">{pageTitle ? ` — ${pageTitle}` : ""}, page {pageNum}</span>
-        </h1>
-        <span style={{
-          background: "rgba(0, 241, 253, 0.15)",
-          color: "var(--color-secondary)",
-          padding: "2px 10px",
-          borderRadius: "9999px",
-          fontFamily: "'Space Grotesk', var(--font-space-grotesk), sans-serif",
-          fontSize: "10px",
-          fontWeight: 700,
-          letterSpacing: "0.05em",
-        }}>
-          {pageNum} / {totalPages}
-        </span>
+    <div className="scan-nav">
+      <h1>
+        <Link href={sectionPath}><strong>{section}</strong><span>{sectionName}</span></Link>
+        <span className="sr-only">{pageTitle ? ` — ${pageTitle}` : ""}, page {pageNum}</span>
+      </h1>
+      <div className="page-step">
+        {step(prevLink, false)}
+        <label>
+          {pageNum} / {pageNumbers.at(-1)} <ChevronDown size={14} />
+          <select aria-label="Jump to page" value={pageNum} onChange={e => router.push(sectionPath + "/" + e.target.value)}>
+            {pageNumbers.map(number => <option key={number} value={number}>{section}-{number}</option>)}
+          </select>
+        </label>
+        {step(nextLink, true)}
       </div>
-
-      {/* Next */}
-      {nextLink ? (
-        <Link href={`${basePath}/${nextLink.section}/${nextLink.page}`} style={navButtonStyle}>
-          {nextLink.sectionName ? nextLink.section : `p.${String(nextLink.page).padStart(3, "0")}`} →
-        </Link>
-      ) : (
-        <span />
-      )}
+      <SaveButton page={{
+        href: sectionPath + "/" + pageNum,
+        title: pageTitle || sectionName,
+        reference: `${model.toUpperCase()} · ${docType.toUpperCase()} · ${section}-${pageNum}`,
+      }} />
     </div>
   );
 }

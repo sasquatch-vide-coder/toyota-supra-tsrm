@@ -1,0 +1,113 @@
+.stats-container {
+  max-width: 1100px;
+  padding-block: 36px 64px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+.stats-header, .stats-panel-heading, .stats-error {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.stats-header h1 { font-size: 42px; }
+.stats-updated { font-size: 12px; color: var(--color-text-muted); margin-top: 6px; }
+.stats-periods {
+  display: flex;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--color-surface-mid);
+  border: 1px solid var(--color-border);
+}
+.stats-periods button {
+  padding-inline: 14px;
+  min-height: 38px;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 6px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+.stats-periods button:hover { color: var(--color-text); }
+.stats-periods button[aria-pressed="true"] { color: white; background: var(--color-primary-dim); }
+.stats-metrics { display: flex; gap: 10px; }
+.stats-metric, .stats-panel {
+  min-width: 0;
+  background: var(--color-surface-low);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+}
+.stats-metric {
+  padding: 12px 15px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+.stats-metric strong, .stats-downloads dd { font: bold 21px var(--mono); color: var(--color-secondary); }
+.stats-metric span { font: 12px var(--mono); }
+.stats-up { color: #4ade80; }
+[data-theme="light"] .stats-up { color: #167241; }
+.stats-down { color: var(--color-tertiary); }
+.stats-panel { padding: 20px; }
+.stats-panel .recharts-surface { stroke-width: 1; }
+.stats-panel h2 { font-size: 16px; font-weight: 650; }
+.stats-panel-heading { gap: 6px 12px; margin-bottom: 18px; }
+.stats-summary { font: 12px/1.6 var(--mono); color: var(--color-text-muted); }
+div.stats-summary { display: flex; flex-wrap: wrap; gap: 2px 16px; }
+.stats-bottom-grid, .stats-downloads { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.stats-stacked-bar, .stats-bar { display: flex; overflow: hidden; height: 8px; border-radius: 4px; }
+.stats-stacked-bar { margin-bottom: 20px; }
+.stats-content-row {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 10px 125px minmax(16px, 1fr) 116px;
+  gap: 10px;
+  margin-block: 14px;
+  font-size: 13px;
+}
+.stats-content-row > :first-child { height: 10px; border-radius: 2px; }
+.stats-content-row > :last-child { font: 12px var(--mono); text-align: right; color: var(--color-text-muted); }
+.stats-bar { height: 6px; background: var(--color-surface-high); }
+.stats-heatmap, .stats-heat-key { font: 11px var(--mono); color: var(--color-text-muted); }
+.stats-heat-key { display: flex; align-items: center; gap: 4px; }
+.stats-heat-key span { width: 11px; height: 11px; border-radius: 2px; }
+.stats-heatmap {
+  display: grid;
+  grid-template-columns: 27px repeat(24, minmax(0, 1fr));
+  align-items: center;
+  gap: 3px;
+}
+.stats-hour { grid-column: span 3; }
+.stats-heatmap div { height: 17px; border-radius: 2px; }
+.stats-downloads { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 14px; }
+.stats-downloads div { padding: 12px 16px; border-radius: 6px; background: var(--color-surface-mid); }
+.stats-downloads dt { margin-bottom: 4px; font-size: 13px; color: var(--color-text-muted); }
+.stats-loading { display: grid; place-items: center; min-height: 260px; color: var(--color-text-muted); }
+.stats-error { padding: 8px 16px; background: var(--color-surface-low); border-radius: 8px; }
+@media (max-width: 1100px) {
+  .stats-metrics { order: 1; width: 100%; }
+  .stats-metric { flex: 1; }
+  .stats-bottom-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 700px) {
+  .stats-container { padding-block: 24px 40px; gap: 14px; }
+  .stats-header h1 { font-size: 36px; }
+  .stats-periods { width: 100%; }
+  .stats-periods button { flex: 1; min-height: 44px; padding-inline: 3px; font-size: 12px; }
+  .stats-metric { padding: 10px; gap: 4px 6px; }
+  .stats-metric p { width: 100%; }
+  .stats-panel { padding: 14px; }
+  .stats-panel-heading { margin-bottom: 14px; }
+  .stats-summary { font-size: 11px; }
+  .stats-heatmap { gap: 2px; font-size: 10px; }
+  .stats-content-row { grid-template-columns: 10px 1fr auto; gap: 6px; }
+  .stats-bar { grid-column: 1 / -1; grid-row: 2; }
+  .stats-downloads { gap: 6px; }
+  .stats-downloads div { padding: 10px 2px; text-align: center; }
+  .stats-downloads dt { font-size: 11px; }
+}
