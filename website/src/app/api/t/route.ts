@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { db } from "@/lib/db";
 
 // CIDR ranges excluded from analytics (owner IPs)
 const EXCLUDED_RANGES: { network: number; mask: number }[] = [];
@@ -58,7 +58,7 @@ setInterval(() => {
 }, RATE_WINDOW_MS);
 
 export async function POST(request: NextRequest) {
-  if (!supabaseAdmin) return new Response(null, { status: 204 });
+  if (!db) return new Response(null, { status: 204 });
   try {
     const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
     if (isExcludedIp(ip)) {
@@ -76,7 +76,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (type === "heartbeat") {
-      await supabaseAdmin.rpc("heartbeat_session", { p_id: sid });
+      await db.query("SELECT public.heartbeat_session($1)", [sid]);
       return new Response(null, { status: 204 });
     }
 
@@ -90,25 +90,16 @@ export async function POST(request: NextRequest) {
     const screenW = typeof sw === "number" && sw > 0 && sw < 10000 ? sw : null;
     const screenH = typeof sh === "number" && sh > 0 && sh < 10000 ? sh : null;
 
-    // Insert page view and upsert session in parallel
-    await Promise.all([
-      supabaseAdmin.from("page_views").insert({
-        session_id: sid,
-        path,
-        referrer: safeReferrer,
-        user_agent: ua,
-        screen_width: screenW,
-        screen_height: screenH,
-      }),
-      supabaseAdmin.rpc("upsert_session", {
-        p_id: sid,
-        p_path: path,
-        p_referrer: safeReferrer,
-        p_ua: ua,
-        p_sw: screenW,
-        p_sh: screenH,
-      }),
-    ]);
+    // Record both halves of a visit atomically in one round trip.
+    await db.query(
+      `WITH view_event AS (
+         INSERT INTO public.page_views
+           (session_id, path, referrer, user_agent, screen_width, screen_height)
+         VALUES ($1, $2, $3, $4, $5, $6)
+       )
+       SELECT public.upsert_session($1, $2, $3, $4, $5, $6)`,
+      [sid, path, safeReferrer, ua, screenW, screenH],
+    );
 
     return new Response(null, { status: 204 });
   } catch {

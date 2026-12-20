@@ -1,5 +1,5 @@
-import { NextRequest, NextResponse } from "next/server";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { after, NextRequest, NextResponse } from "next/server";
+import { db } from "@/lib/db";
 import { getDownloadInfo } from "@/lib/downloads";
 
 const VALID_MODELS = new Set(["mk2", "mk3", "mk4"]);
@@ -22,11 +22,17 @@ export async function GET(
     );
   }
 
-  // Log the download event (fire-and-forget, don't block the redirect)
-  supabaseAdmin
-    ?.from("download_events")
-    .insert({ model })
-    .then();
+  // A slow or unavailable database must never block a download.
+  const pool = db;
+  if (pool) {
+    after(async () => {
+      try {
+        await pool.query("INSERT INTO public.download_events (model) VALUES ($1)", [model]);
+      } catch {
+        console.error("Could not record download");
+      }
+    });
+  }
 
   // Redirect to the static ZIP file. Use a relative Location header so the
   // browser resolves it against the public request URL — behind the nginx

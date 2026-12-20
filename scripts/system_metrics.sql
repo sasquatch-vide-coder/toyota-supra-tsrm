@@ -1,6 +1,6 @@
 -- System metrics table and functions
 -- Run on production:
---   PGPASSWORD=postgres psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -f scripts/system_metrics.sql
+--   psql -X -v ON_ERROR_STOP=1 -d tsrm -f scripts/system_metrics.sql
 
 -- ============================================================
 -- 1. System metrics table

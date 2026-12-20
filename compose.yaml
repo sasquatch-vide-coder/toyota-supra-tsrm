@@ -1,0 +1,32 @@
+name: tsrm
+services:
+  postgres:
+    image: postgres:17-bookworm
+    container_name: tsrm-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: tsrm
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_INITDB_ARGS: --data-checksums --auth-host=scram-sha-256
+    secrets:
+      - postgres_password
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d tsrm"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
+secrets:
+  postgres_password:
+    file: ${HOME}/.config/tsrm/postgres_password
+volumes:
+  pgdata:

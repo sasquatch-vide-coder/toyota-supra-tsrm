@@ -10,8 +10,7 @@
 - **App directory**: `~/app/` (git clone of this repo)
 - **Website directory**: `~/app/website/`
 - **Process manager**: PM2 (process name: `tsrm`)
-- **Supabase**: Local instance at `http://127.0.0.1:54321` on the server (project dir: `~/supabase/`)
-- **PostgreSQL**: Port `54322` on the server, user `postgres`, password `postgres`
+- **PostgreSQL** runs in the `tsrm-postgres` container on loopback port 5432. The app reads `DATABASE_URL` from `website/.env.local`. See [setup and recovery](docs/postgresql.md).
 - **Nginx**: Reverse proxy with Let's Encrypt SSL on `tsrm.sasquatchvc.com`
 - **Static images**: Served directly by Nginx from `~/app/website/public/images/`
 - **Weekly auto update + reboot**: systemd `weekly-update-reboot.timer` runs `/usr/local/sbin/weekly-update-reboot.sh` Sundays 03:00 America/Denver (apt full-upgrade, autoremove, cache/log cleanup, `pm2 save`, reboot). Log: `/var/log/weekly-update-reboot.log`. Pause with `sudo systemctl disable --now weekly-update-reboot.timer`.
@@ -23,13 +22,13 @@
 git add <files> && git commit -m "message" && git push origin main
 
 # 2. Pull on production server
-ssh tsrm-prod "cd ~/app && git pull origin main"
+ssh -F .ssh/config tsrm-prod "cd ~/app && git pull --ff-only origin main"
 
 # 3. Build the Next.js app
-ssh tsrm-prod "cd ~/app/website && npm run build"
+ssh -F .ssh/config tsrm-prod "cd ~/app/website && npm ci && npm run build"
 
 # 4. Restart the PM2 process
-ssh tsrm-prod "pm2 restart tsrm"
+ssh -F .ssh/config tsrm-prod "pm2 restart tsrm"
 ```
 
 ### Post-deploy SEO smoke test
@@ -47,30 +46,30 @@ Google ignores IndexNow — resubmit `/sitemap.xml` in Search Console instead. T
 
 ### Quick one-liner deploy
 ```bash
-ssh tsrm-prod "cd ~/app && git pull origin main && cd website && npm run build && pm2 restart tsrm"
+ssh -F .ssh/config tsrm-prod "cd ~/app && git pull --ff-only origin main && cd website && npm ci && npm run build && pm2 restart tsrm"
 ```
 
 ### Run SQL on production database
 ```bash
-ssh tsrm-prod "cd ~/app && PGPASSWORD=postgres psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -f scripts/some_file.sql"
+ssh -F .ssh/config tsrm-prod "cd ~/app && docker exec -i -u postgres tsrm-postgres psql -X -v ON_ERROR_STOP=1 -d tsrm < scripts/some_file.sql"
 ```
 
 ### Check production logs
 ```bash
-ssh tsrm-prod "pm2 logs tsrm --lines 50"
+ssh -F .ssh/config tsrm-prod "pm2 logs tsrm --lines 50"
 ```
 
 ## Project Structure
 
 - `scripts/` - Python crawlers, processors, and ingestion scripts
-- `website/` - Next.js frontend with Supabase FTS search
+- `website/` - Next.js frontend with PostgreSQL search
 - `data/` - Crawled and processed data (gitignored)
 - `claude_code_api/` - Custom Claude API client package
 
 ## Key Patterns
 
 - **Claude API import**: `sys.path.insert(0, str(Path(__file__).resolve().parent.parent))` then `from claude_code_api import AsyncClaudeClient`
-- **Supabase search**: ILIKE substring matching via `hybrid_search` RPC function
+- **PostgreSQL search**: ILIKE substring matching via `hybrid_search` RPC function
 
 ## Manual Data Pipeline
 
@@ -100,9 +99,10 @@ python scripts/generate_content.py --model mk2 --all
 ```
 Copies processed JSON to `website/src/content/{model}/` and images to `website/public/images/{model}/`. Builds sections index and search index.
 
-### 5. Ingest to Supabase for search
+### 5. Ingest to PostgreSQL for search
 ```bash
-python scripts/ingest_to_supabase.py --model mk2
+# Use INGEST_DATABASE_URL with a database account authorized to write manual pages.
+python scripts/ingest_to_postgres.py --model mk2
 ```
 Upserts page content into `manual_pages` table for search.
 
@@ -118,7 +118,7 @@ The script bundles the shared React reader, artwork, fonts and OCR text in each 
 
 ### 7. Deploy
 ```bash
-ssh tsrm-prod "cd ~/app && git pull origin main && cd website && npm run build && pm2 restart tsrm"
+ssh -F .ssh/config tsrm-prod "cd ~/app && git pull --ff-only origin main && cd website && npm ci && npm run build && pm2 restart tsrm"
 ```
 
 ### How the website displays pages
@@ -152,7 +152,7 @@ python scripts/forum_extract.py --max 10           # Test with 10 threads
 ```
 Uses Claude Opus for high-quality extraction of problem, root cause, fix steps, parts, tools, difficulty. Saves to `data/forum/extracted/`.
 
-### 4. Ingest to Supabase
+### 4. Ingest to PostgreSQL
 ```bash
 python scripts/forum_ingest.py                     # Ingest all extracted fixes
 python scripts/forum_ingest.py --dry-run           # Preview without writing
@@ -161,38 +161,32 @@ Upserts fix cards into `forum_fixes` table.
 
 ### 5. Database setup (first time only)
 ```bash
-PGPASSWORD=postgres psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -f scripts/forum_setup.sql
+psql -X -v ON_ERROR_STOP=1 -d tsrm -f scripts/forum_setup.sql
 ```
 Creates `forum_fixes` table, indexes, RLS, and `search_fixes`/`get_fix_category_counts` RPCs.
 
 ### Website: Community Fixes tab (removed 2026-09)
 - The `/{model}/fixes/` pages, `/api/search/fixes` and the DocumentTabs "Community Fixes" tab were removed.
 - `next.config.ts` 308-redirects old `/{model}/fixes/*` URLs to `/{model}`.
-- The Supabase `forum_fixes` / `forum_issues` tables and their scripts are unused by the site now.
+- The PostgreSQL `forum_fixes` / `forum_issues` tables and their scripts are unused by the site now.
 
 ## Fresh Server Setup
 
 To set up a new server from scratch:
 
-### 1. Install Supabase
-Follow the [Supabase self-hosting guide](https://supabase.com/docs/guides/self-hosting) to get a local instance running (API on port 54321, PostgreSQL on port 54322).
-
-### 2. Run the database setup
-```bash
-PGPASSWORD=postgres psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -f scripts/setup.sql
-```
-This creates all tables (`manual_pages`, `page_views`, `sessions`, `stats_daily`, `forum_fixes`), indexes, RLS policies, and RPC functions in one shot.
-
-### 3. Clone the repo and install dependencies
+### 1. Clone the repo and install dependencies
 ```bash
 git clone <repo-url> ~/app
-cd ~/app/website && npm install
+cd ~/app && npm ci --prefix website
 ```
 
-### 4. Run the data pipeline
+### 2. Initialize PostgreSQL and configure the website
+Follow [PostgreSQL setup and recovery](docs/postgresql.md).
+
+### 3. Run the data pipeline
 Follow the [Manual Data Pipeline](#manual-data-pipeline) steps 1-5 to crawl, process, and ingest content.
 
-### 5. Build and start
+### 4. Build and start
 ```bash
 cd ~/app/website && npm run build
 pm2 start npm --name tsrm -- start

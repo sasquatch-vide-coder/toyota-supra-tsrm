@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { db } from "@/lib/db";
 
 // 60-second response cache per period key
 const cache = new Map<string, { data: object; ts: number }>();
@@ -10,7 +10,7 @@ export async function GET(request: NextRequest) {
   const period = requested === "7d" || requested === "30d" || requested === "all" ? requested : "today";
 
   // A preview can read the existing public dashboard without sharing database credentials.
-  if (!supabaseAdmin) {
+  if (!db) {
     const previewUrl = process.env.TSRM_STATS_PREVIEW_URL;
     if (previewUrl) {
       try {
@@ -49,44 +49,32 @@ export async function GET(request: NextRequest) {
       break;
   }
 
-  // Refresh today's summary row (single UPSERT, scans only today's page_views)
-  await supabaseAdmin.rpc("refresh_stats_daily");
-
-  const [
-    metricsResult,
-    contentResult,
-    dailyVisitorsResult,
-    liveSessionsResult,
-    heatmapResult,
-    systemMetricsResult,
-    downloadCountsResult,
-  ] = await Promise.all([
-    supabaseAdmin.rpc("get_stats_metrics", { since }),
-    supabaseAdmin.rpc("get_stats_content", { since }),
-    supabaseAdmin.rpc("get_stats_visitors", { since }),
-    supabaseAdmin.rpc("get_live_sessions"),
-    supabaseAdmin.rpc("get_hourly_heatmap", { since }),
-    supabaseAdmin.rpc("get_system_metrics", { since }),
-    supabaseAdmin.rpc("get_download_counts", { since }),
-  ]);
-
-  if (metricsResult.error) {
-    console.error("Stats metrics error:", metricsResult.error);
+  try {
+    await db.query("SELECT public.refresh_stats_daily()");
+    const { rows: [row] } = await db.query(
+      `SELECT public.get_stats_metrics($1) AS metrics,
+              public.get_stats_content($1) AS content_breakdown,
+              public.get_stats_visitors($1) AS daily_visitors,
+              json_array_length(public.get_live_sessions()) AS active_now,
+              public.get_hourly_heatmap($1) AS hourly_heatmap,
+              public.get_system_metrics($1) AS system_metrics,
+              public.get_download_counts($1) AS download_counts`,
+      [since],
+    );
+    const data = {
+      unique_sessions: row.metrics.unique_sessions,
+      prev_unique_sessions: row.metrics.prev_unique_sessions,
+      active_now: row.active_now ?? 0,
+      content_breakdown: row.content_breakdown ?? [],
+      daily_visitors: row.daily_visitors ?? [],
+      hourly_heatmap: row.hourly_heatmap ?? [],
+      system_metrics: row.system_metrics ?? [],
+      download_counts: row.download_counts ?? [],
+    };
+    cache.set(period, { data, ts: Date.now() });
+    return NextResponse.json(data);
+  } catch {
+    console.error("PostgreSQL statistics query failed");
     return NextResponse.json({ error: "Failed to fetch metrics" }, { status: 500 });
   }
-
-  const data = {
-    unique_sessions: metricsResult.data.unique_sessions,
-    prev_unique_sessions: metricsResult.data.prev_unique_sessions,
-    active_now: (liveSessionsResult.data ?? []).length,
-    content_breakdown: contentResult.data ?? [],
-    daily_visitors: dailyVisitorsResult.data ?? [],
-    hourly_heatmap: heatmapResult.data ?? [],
-    system_metrics: systemMetricsResult.data ?? [],
-    download_counts: downloadCountsResult.data ?? [],
-  };
-
-  cache.set(period, { data, ts: Date.now() });
-
-  return NextResponse.json(data);
 }

@@ -1,4 +1,4 @@
-"""Ingest manual page content into Supabase for FTS search."""
+"""Ingest manual page content into PostgreSQL for FTS search."""
 
 from __future__ import annotations
 
@@ -9,15 +9,14 @@ import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
-from supabase import create_client, Client
+import psycopg
 
 load_dotenv()
 
 ROOT_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 WEBSITE_DIR = Path(__file__).resolve().parent.parent / "website"
 
-SUPABASE_URL = os.environ.get("SUPABASE_URL", "")
-SUPABASE_SERVICE_ROLE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
+DATABASE_URL = os.environ.get("INGEST_DATABASE_URL")
 
 
 def load_sections(sections_file: Path) -> dict:
@@ -85,46 +84,37 @@ def collect_pages(content_dir: Path, sections: dict, model: str) -> list[dict]:
 
 
 def ingest(model: str = "mk3") -> None:
-    if not SUPABASE_URL or not SUPABASE_SERVICE_ROLE_KEY:
-        print("ERROR: SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set.", file=sys.stderr)
+    if not DATABASE_URL:
+        print("ERROR: Set INGEST_DATABASE_URL to a PostgreSQL account with import privileges.", file=sys.stderr)
         sys.exit(1)
 
     data_dir = ROOT_DATA_DIR / model
     sections_file = data_dir / "sections.json"
     content_dir = WEBSITE_DIR / "src" / "content" / model
 
-    supabase: Client = create_client(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
     sections = load_sections(sections_file)
     pages = collect_pages(content_dir, sections, model)
     print(f"Collected {len(pages)} pages from content files.")
 
-    # Upsert in batches
-    batch_size = 100
-    for i in range(0, len(pages), batch_size):
-        batch = pages[i : i + batch_size]
-        records = [
-            {
-                "model": page["model"],
-                "section": page["section"],
-                "page": page["page"],
-                "title": page["title"],
-                "section_header": page["section_header"],
-                "section_name": page["section_name"],
-                "content_text": page["content_text"],
-            }
-            for page in batch
-        ]
-
-        supabase.table("manual_pages").upsert(
-            records, on_conflict="model,section,page"
-        ).execute()
-        print(f"  Upserted batch {i // batch_size + 1} ({len(records)} rows)")
+    with psycopg.connect(DATABASE_URL) as conn, conn.cursor() as cur:
+        cur.executemany(
+            """
+            INSERT INTO public.manual_pages
+              (model, section, page, title, section_header, section_name, content_text)
+            VALUES (%(model)s, %(section)s, %(page)s, %(title)s,
+                    %(section_header)s, %(section_name)s, %(content_text)s)
+            ON CONFLICT (model, section, page) DO UPDATE SET
+              title = EXCLUDED.title, section_header = EXCLUDED.section_header,
+              section_name = EXCLUDED.section_name, content_text = EXCLUDED.content_text
+            """,
+            pages,
+        )
 
     print(f"\nDone! Inserted/updated {len(pages)} rows in manual_pages.")
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Ingest manual pages into Supabase")
+    parser = argparse.ArgumentParser(description="Ingest manual pages into PostgreSQL")
     parser.add_argument("--model", default="mk3", help="Vehicle model (default: mk3)")
     args = parser.parse_args()
     ingest(model=args.model)

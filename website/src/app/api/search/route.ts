@@ -1,16 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
-import { supabase } from "@/lib/supabase/client";
+import { db } from "@/lib/db";
 import { localSearch } from "@/lib/local-search";
 import { getModelIds } from "@/lib/models";
 import type { SearchResult } from "@/types";
 
 async function search(directory: string, query: string): Promise<SearchResult[]> {
-  if (supabase) {
-    const { data, error } = await supabase.rpc("hybrid_search", {
-      query_text: query, match_count: 20, filter_model: directory,
-    });
-    if (!error) return data ?? [];
-    console.error("hybrid_search error:", error.message);
+  if (db) {
+    try {
+      // JSON keeps bigint page IDs numeric for the existing search client.
+      const { rows } = await db.query<{ hit: SearchResult }>(
+        "SELECT row_to_json(hit) AS hit FROM public.hybrid_search($1, 20, $2) AS hit",
+        [query, directory],
+      );
+      return rows.map(row => row.hit);
+    } catch {
+      console.error("PostgreSQL search failed, using local search");
+    }
   }
   return localSearch(directory, query);
 }

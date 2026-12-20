@@ -1,4 +1,4 @@
-"""Ingest extracted forum fixes into Supabase."""
+"""Ingest extracted forum fixes into PostgreSQL."""
 
 from __future__ import annotations
 
@@ -9,15 +9,15 @@ import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
-from supabase import create_client, Client
+import psycopg
+from psycopg import sql
 
 load_dotenv()
 
 ROOT_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 EXTRACTED_DIR = ROOT_DATA_DIR / "forum" / "extracted"
 
-SUPABASE_URL = os.environ.get("SUPABASE_URL", "")
-SUPABASE_SERVICE_ROLE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
+DATABASE_URL = os.environ.get("INGEST_DATABASE_URL")
 
 
 def load_fix(path: Path) -> dict | None:
@@ -37,7 +37,7 @@ def load_fix(path: Path) -> dict | None:
 
 
 def fix_to_record(fix: dict) -> dict:
-    """Map an extracted fix card to a Supabase forum_fixes table record."""
+    """Map an extracted fix card to a PostgreSQL forum_fixes table record."""
     problem = fix.get("problem", {})
     fix_data = fix.get("fix", {})
 
@@ -78,7 +78,7 @@ def collect_fixes() -> list[dict]:
 
 
 def ingest(dry_run: bool = False) -> None:
-    """Ingest all extracted fixes into Supabase."""
+    """Ingest all extracted fixes into PostgreSQL."""
     records = collect_fixes()
     if not records:
         print("No extracted fix files found to ingest.")
@@ -98,24 +98,26 @@ def ingest(dry_run: bool = False) -> None:
         print(f"\nWould upsert {len(records)} records into forum_fixes.")
         return
 
-    if not SUPABASE_URL or not SUPABASE_SERVICE_ROLE_KEY:
-        print("ERROR: SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set.", file=sys.stderr)
+    if not DATABASE_URL:
+        print("ERROR: Set INGEST_DATABASE_URL to a PostgreSQL account with import privileges.", file=sys.stderr)
         sys.exit(1)
 
-    supabase: Client = create_client(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
+    columns = list(records[0])
+    statement = sql.SQL(
+        "INSERT INTO public.forum_fixes ({}) VALUES ({}) "
+        "ON CONFLICT (thread_id) DO UPDATE SET {}"
+    ).format(
+        sql.SQL(", ").join(map(sql.Identifier, columns)),
+        sql.SQL(", ").join(map(sql.Placeholder, columns)),
+        sql.SQL(", ").join(
+            sql.SQL("{0} = EXCLUDED.{0}").format(sql.Identifier(column))
+            for column in columns if column != "thread_id"
+        ),
+    )
+    with psycopg.connect(DATABASE_URL) as conn, conn.cursor() as cur:
+        cur.executemany(statement, records)
 
-    # Upsert in batches
-    batch_size = 50
-    total_upserted = 0
-    for i in range(0, len(records), batch_size):
-        batch = records[i : i + batch_size]
-        supabase.table("forum_fixes").upsert(
-            batch, on_conflict="thread_id"
-        ).execute()
-        total_upserted += len(batch)
-        print(f"  Upserted batch {i // batch_size + 1} ({len(batch)} rows)")
-
-    print(f"\nDone! Upserted {total_upserted} rows into forum_fixes.")
+    print(f"\nDone! Upserted {len(records)} rows into forum_fixes.")
 
     # Print category summary
     categories: dict[str, int] = {}
@@ -129,7 +131,7 @@ def ingest(dry_run: bool = False) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Ingest forum fixes into Supabase")
+    parser = argparse.ArgumentParser(description="Ingest forum fixes into PostgreSQL")
     parser.add_argument("--dry-run", action="store_true", help="Show what would be ingested without writing")
     args = parser.parse_args()
     ingest(dry_run=args.dry_run)

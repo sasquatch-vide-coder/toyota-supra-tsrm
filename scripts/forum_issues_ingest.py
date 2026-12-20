@@ -1,13 +1,9 @@
-"""Generate SQL to load the issue catalog into Supabase forum_issues.
+"""Generate SQL to load the issue catalog into PostgreSQL forum_issues.
 
 Reads data/forum/{model}/issue_catalog.json and emits an idempotent SQL file
 that replaces all rows for the model. Run the SQL on prod via:
 
-  ssh tsrm-prod "cd ~/app && PGPASSWORD=postgres psql -h 127.0.0.1 -p 54322 \
-      -U postgres -d postgres -f scripts/<generated>.sql"
-
-(REST ingest isn't used because the prod Supabase REST port isn't reachable
-from the dev machine.)
+  ssh -F .ssh/config tsrm-prod "docker exec -i -u postgres tsrm-postgres psql -X -v ON_ERROR_STOP=1 -d tsrm" < scripts/<generated>.sql
 """
 
 from __future__ import annotations

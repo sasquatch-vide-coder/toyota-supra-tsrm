@@ -1,5 +1,5 @@
 -- Add download tracking to TSRM database
--- Run: PGPASSWORD=postgres psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -f scripts/add_download_tracking.sql
+-- Run: psql -X -v ON_ERROR_STOP=1 -d tsrm -f scripts/add_download_tracking.sql
 
 -- ============================================================
 -- Download events table

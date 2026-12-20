@@ -5,7 +5,7 @@
 -- content -- the forum threads remain the source of truth.
 --
 -- Usage:
---   PGPASSWORD=postgres psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -f scripts/forum_issues_setup.sql
+--   psql -X -v ON_ERROR_STOP=1 -d tsrm -f scripts/forum_issues_setup.sql
 
 -- ------------------------------------------------------------
 -- Remove the old fix-card model (data + RPCs)

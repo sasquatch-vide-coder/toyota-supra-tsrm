@@ -22,7 +22,9 @@ This project uses [`next/font`](https://nextjs.org/docs/app/building-your-applic
 
 ## Site statistics
 
-The `/stats` dashboard uses the server's Supabase connection when configured.
+The server uses a private `DATABASE_URL` for PostgreSQL search, statistics, page
+views and download tracking. See [PostgreSQL setup](../docs/postgresql.md).
+Without a database, search uses the local manual index and downloads still work.
 For a local preview without database credentials, set the following in `.env.local` and restart Next.js.
 
 ```dotenv

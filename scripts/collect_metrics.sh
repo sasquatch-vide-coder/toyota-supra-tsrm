@@ -5,11 +5,15 @@
 
 set -euo pipefail
 
-DB_HOST="127.0.0.1"
-DB_PORT="54322"
-DB_USER="postgres"
-DB_NAME="postgres"
-STATE_FILE="/tmp/collect_metrics_net.state"
+export PGHOST="${PGHOST:-127.0.0.1}"
+export PGPORT="${PGPORT:-5432}"
+export PGUSER="${PGUSER:-tsrm_metrics}"
+export PGDATABASE="${PGDATABASE:-tsrm}"
+export PGPASSFILE="${PGPASSFILE:-$HOME/.config/tsrm/metrics.pgpass}"
+export PGCONNECT_TIMEOUT=5
+umask 077
+mkdir -p "$HOME/.cache/tsrm"
+STATE_FILE="$HOME/.cache/tsrm/metrics-net.state"
 NET_IFACE="${TSRM_NET_IFACE:-enp0s6}"
 
 # --- CPU usage (%) from /proc/stat snapshot over 1 second ---
@@ -52,10 +56,10 @@ fi
 
 printf '%s\n%s\n' "$rx_bytes" "$tx_bytes" > "$STATE_FILE"
 
-# --- Insert into database ---
-PGPASSWORD=postgres psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -q -c \
-  "INSERT INTO system_metrics (cpu_pct, mem_pct, net_rx_mb, net_tx_mb) VALUES ($cpu_pct, $mem_pct, $net_rx_mb, $net_tx_mb);"
-
-# --- Cleanup old data (run once per invocation, fast no-op if nothing to delete) ---
-PGPASSWORD=postgres psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -q -c \
-  "SELECT cleanup_system_metrics();" > /dev/null 2>&1 || true
+# Bind the samples as SQL literals and fail the job if either operation fails.
+psql -X -w -q -v ON_ERROR_STOP=1 -v cpu="$cpu_pct" -v mem="$mem_pct" \
+  -v rx="$net_rx_mb" -v tx="$net_tx_mb" > /dev/null <<'SQL'
+INSERT INTO public.system_metrics (cpu_pct, mem_pct, net_rx_mb, net_tx_mb)
+VALUES (:'cpu', :'mem', :'rx', :'tx');
+SELECT public.cleanup_system_metrics();
+SQL

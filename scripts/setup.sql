@@ -1,8 +1,8 @@
 -- TSRM consolidated database setup
--- Run on a fresh Supabase/PostgreSQL instance to create all tables and functions.
+-- Run on a fresh PostgreSQL instance to create all tables and functions.
 --
 -- Usage:
---   PGPASSWORD=postgres psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -f scripts/setup.sql
+--   psql -X -v ON_ERROR_STOP=1 -d tsrm -f scripts/setup.sql
 
 
 -- ============================================================
