@@ -145,7 +145,8 @@ $$;
 CREATE OR REPLACE FUNCTION get_stats_metrics(
   since TIMESTAMPTZ DEFAULT NOW() - INTERVAL '24 hours'
 )
-RETURNS JSON LANGUAGE plpgsql SECURITY DEFINER AS $$
+RETURNS JSON LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   result JSON;
   period_length INTERVAL;
@@ -162,6 +163,23 @@ BEGIN
     'prev_unique_sessions', (
       SELECT COALESCE(SUM(visitors), 0) FROM stats_daily
       WHERE day >= prev_since::DATE AND day < since::DATE
+    ),
+    -- Only the initial referrer is recorded. Return counts, never raw URLs.
+    'ai_referrals', (
+      SELECT COALESCE(json_agg(t ORDER BY t.visits DESC, t.source), '[]'::json)
+      FROM (
+        SELECT services.source, COUNT(*) AS visits
+        FROM sessions s
+        JOIN (VALUES
+          ('chatgpt.com', 'ChatGPT'), ('chat.openai.com', 'ChatGPT'),
+          ('perplexity.ai', 'Perplexity'), ('www.perplexity.ai', 'Perplexity'),
+          ('claude.ai', 'Claude'), ('gemini.google.com', 'Gemini'),
+          ('copilot.microsoft.com', 'Copilot'), ('grok.com', 'Grok')
+        ) AS services(host, source)
+          ON substring(lower(s.referrer) FROM '^https?://([^/?#]+)') = services.host
+        WHERE s.started_at >= since AND s.referrer IS NOT NULL
+        GROUP BY services.source
+      ) t
     )
   ) INTO result;
   RETURN result;

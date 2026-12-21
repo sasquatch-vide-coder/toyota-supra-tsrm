@@ -27,7 +27,7 @@ export async function generateMetadata({
   if (!sectionInfo) return {};
 
   const data = loadPage(model, section, pageNum);
-  const pageTitle = data ? distinctPageTitle(data.title, data.section_header, sectionInfo.name) : "";
+  const pageTitle = data ? distinctPageTitle(data.title, sectionInfo.name) : "";
   const lead = `${shortName(modelDef)} Toyota Supra repair manual — ${sectionInfo.name}${pageTitle ? `: ${pageTitle}` : ""} (${section}-${pageNum}).`;
   const snippet = ocrSnippet(
     stripLeading(data?.ocr_text, [`${section}-${pageNum}`, data?.section_header, sectionInfo.name, data?.title]),
@@ -96,7 +96,7 @@ export default async function ManualPageRoute({
 
   const paddedPage = String(pageNum).padStart(3, "0");
   const imageSrc = `/images/${model}/${section}/${section}_${paddedPage}.png`;
-  const pageTitle = distinctPageTitle(data.title, data.section_header, sectionInfo.name);
+  const pageTitle = distinctPageTitle(data.title, sectionInfo.name);
   const headline = pageTitle || sectionInfo.name;
   const description = `${headline} — ${sectionInfo.name} (${section}), ${shortName(modelDef)} Toyota Supra factory service manual, page ${pageNum}`;
 

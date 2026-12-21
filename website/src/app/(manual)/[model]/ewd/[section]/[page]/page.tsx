@@ -26,7 +26,7 @@ export async function generateMetadata({
   if (!sectionInfo) return {};
 
   const data = loadPage(`${model}-ewd`, section, pageNum);
-  const pageTitle = data ? distinctPageTitle(data.title, data.section_header, sectionInfo.name) : "";
+  const pageTitle = data ? distinctPageTitle(data.title, sectionInfo.name) : "";
   const lead = `${shortName(modelDef)} Toyota Supra wiring diagram — ${sectionInfo.name}${pageTitle ? `: ${pageTitle}` : ""}, page ${pageNum}.`;
   const snippet = ocrSnippet(
     stripLeading(data?.ocr_text, [data?.section_header, sectionInfo.name, data?.title]),
@@ -95,7 +95,7 @@ export default async function EwdPageRoute({
 
   const paddedPage = String(pageNum).padStart(3, "0");
   const imageSrc = `/images/${model}-ewd/${section}/${section}_${paddedPage}.png`;
-  const pageTitle = distinctPageTitle(data.title, data.section_header, sectionInfo.name);
+  const pageTitle = distinctPageTitle(data.title, sectionInfo.name);
   const headline = pageTitle || sectionInfo.name;
   const description = `${headline} — ${sectionInfo.name}, ${shortName(modelDef)} Toyota Supra electrical wiring diagram, page ${pageNum}`;
 

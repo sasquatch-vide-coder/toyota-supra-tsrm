@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getModel, shortName } from "@/lib/models";
 import { loadSections } from "@/lib/sections";
 import { loadPage } from "@/lib/pages";
+import { answersForPage, answerPath } from "@/lib/answers";
 import { titleCase } from "@/lib/seo";
 
 // Machine-readable page content for AI agents and scripts.
@@ -66,6 +67,9 @@ export async function GET(
     pages_in_section: sectionInfo.pages,
     title,
     section_header: titleCase(data.section_header),
+    quick_answers: answersForPage(model, doc, section, pageNum).map(a => ({
+      question: a.question, url: BASE + answerPath(a),
+    })),
     ocr_text: data.ocr_text ?? "",
     image,
     url: pageUrl(pageNum),
@@ -90,6 +94,7 @@ export async function GET(
     `- Page: ${body.url}`,
     `- Image: ${image}`,
     `- Section: ${body.section_url}`,
+    ...body.quick_answers.map(a => `- [${a.question}](${a.url})`),
     prev !== null ? `- Previous page: ${pageUrl(prev)}` : null,
     next !== null ? `- Next page: ${pageUrl(next)}` : null,
     "",

@@ -64,6 +64,7 @@ export async function GET(request: NextRequest) {
     const data = {
       unique_sessions: row.metrics.unique_sessions,
       prev_unique_sessions: row.metrics.prev_unique_sessions,
+      ai_referrals: row.metrics.ai_referrals,
       active_now: row.active_now ?? 0,
       content_breakdown: row.content_breakdown ?? [],
       daily_visitors: row.daily_visitors ?? [],

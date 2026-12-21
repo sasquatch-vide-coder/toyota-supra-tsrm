@@ -43,7 +43,11 @@ check "optimizer -> $ct"                 $(echo "$ct" | grep -q '^200 image/webp
 echo "== sitemap"
 S=$(curl -sS "$BASE/sitemap.xml")
 check "no /tsrm/search URLs"             $(! echo "$S" | grep -q '/tsrm/search<'; echo $?)
-check "has lastmod"                      $(echo "$S" | grep -q '<lastmod>'; echo $?)
+# Archive timestamps change every deployment and cannot establish a page's last edit.
+check "answer index in sitemap"          $(echo "$S" | grep -Fq "<loc>$PROD/answers</loc>"; echo $?)
+for model in mk2 mk3 mk4; do
+  check "$model answer pages in sitemap" $(echo "$S" | grep -Fq "<loc>$PROD/answers/$model/spark-plug-gap</loc>"; echo $?)
+done
 echo "  urls: $(echo "$S" | grep -c '<loc>')"
 
 echo "== AI agent surface"

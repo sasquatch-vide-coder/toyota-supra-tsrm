@@ -1,0 +1,62 @@
+.answer-links { border-top: 1px solid var(--color-border); }
+.answer-links a {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  padding: 17px 4px;
+  align-items: center;
+  gap: 6px 14px;
+  border-bottom: 1px solid var(--color-border);
+}
+.answer-links strong, .answer-sources strong { font-weight: 600; text-wrap: pretty; }
+.answer-links svg { color: var(--color-text-faint); grid-column: 2; grid-row: 1 / -1; }
+.answer-links small, .answer-model, .answer-sources small:first-child {
+  color: var(--color-secondary);
+  font: 700 13px/1.5 var(--mono);
+  text-transform: uppercase;
+}
+.answer-links a:hover, .answer-links a:hover svg, .answer-sources a:hover { color: var(--color-secondary); }
+.answers-index, .answer-detail { max-width: 1080px; padding-block: clamp(32px, 5vw, 72px) 80px; }
+.answers-index h1 { font-size: clamp(56px, 7vw, 88px); margin: 10px 0 14px; }
+.answer-tabs { display: flex; gap: clamp(18px, 4vw, 48px); margin: 26px 0; border-bottom: 1px solid var(--color-border); }
+.answer-tabs a { padding: 12px 2px; color: var(--color-text-muted); font-weight: 650; border-bottom: 3px solid transparent; }
+.answer-tabs span { font: 13px var(--mono); color: var(--color-text-faint); margin-left: 5px; }
+.answer-tabs a:hover, .answer-tabs [aria-current] { border-color: var(--accent); color: var(--color-text); }
+.answer-filters { display: grid; grid-template-columns: 1fr minmax(330px, 40%); gap: 10px; }
+.answer-filters .filter-field { min-height: 50px; font-size: 16px; }
+.answer-count { display: flex; justify-content: space-between; align-items: center; min-height: 52px; }
+.answer-group { display: grid; grid-template-columns: 25% 1fr; padding-block: 20px; }
+.answer-group h2 { font-size: clamp(25px, 2.8vw, 32px); padding-top: 12px; }
+.answer-group .answer-links a { grid-template-columns: 135px 1fr auto; }
+.answer-group .answer-links a svg { grid-column: 3; grid-row: 1; }
+.answer-detail .breadcrumb { width: fit-content; }
+.answer-detail article { display: grid; grid-template-columns: 1.55fr 1fr; gap: 7%; align-items: start; margin: 50px 0 64px; }
+.answer-copy { line-height: 1.7; font-size: 16px; color: var(--color-text-muted); }
+.answer-copy h1 { font-size: clamp(32px, 3.3vw, 48px); line-height: 1.12; font-weight: 750; color: var(--color-text); letter-spacing: -.04em; margin: 18px 0 6px; text-wrap: balance; }
+.answer-model { display: inline-flex; align-items: center; min-height: 44px; gap: 7px; }
+.answer-model:hover { text-decoration: underline; }
+.answer-copy .answer-lead { font-size: clamp(19px, 1.6vw, 23px); font-weight: 550; line-height: 1.5; margin: 20px 0 16px; color: var(--color-text); }
+.answer-sources { background: var(--color-surface-low); padding: 26px; border-radius: 12px; border: 1px solid var(--color-border); }
+.answer-sources h2 { font-size: 26px; padding-bottom: 16px; }
+.answer-sources a { display: grid; grid-template-columns: 56px 1fr auto; gap: 14px; align-items: center; padding: 18px 0; border-top: 1px solid var(--color-border); }
+.answer-sources img { width: 56px; height: auto; border-radius: 2px; }
+.answer-sources strong { display: block; font-size: 14px; margin: 3px 0; line-height: 1.4; }
+.answer-sources .hint { font-size: 13px; padding-top: 14px; border-top: 1px solid var(--color-border); }
+@media (max-width: 880px) {
+  .answer-detail article { grid-template-columns: 1fr; gap: 26px; margin: 32px 0 40px; }
+  .answer-sources { padding: 20px; }
+  .answer-group { grid-template-columns: 1fr; gap: 14px; padding-block: 8px 20px; }
+  .answer-group h2 { padding: 0; }
+}
+@media (max-width: 760px) {
+  .answer-filters { grid-template-columns: 1fr; }
+  .answer-group .answer-links a { grid-template-columns: 1fr auto; }
+  .answer-group .answer-links a svg { grid-column: 2; grid-row: 1 / 3; }
+  .answer-tabs { justify-content: space-between; margin-block: 16px; }
+  .answer-links small { font-size: 12px; }
+  .answer-detail .section-heading { flex-wrap: wrap; gap: 0 10px; }
+}
+@media (max-width: 480px) {
+  .answer-tabs span { display: none; }
+  .answer-sources a { grid-template-columns: 42px 1fr auto; gap: 10px; }
+  .answer-copy .answer-lead { margin-top: 12px; }
+}

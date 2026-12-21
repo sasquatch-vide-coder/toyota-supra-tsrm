@@ -121,7 +121,7 @@ function Scan({ doc, section, page }: { doc: Doc; section: Section; page: Page }
   const prev = entries[pos - 1];
   const next = entries[pos + 1];
   const src = `${doc}/${section.code}/${section.code}_${String(page.page).padStart(3, "0")}.png`;
-  const title = distinctPageTitle(page.title, page.section_header, section.name);
+  const title = distinctPageTitle(page.title, section.name);
 
   useEffect(() => {
     function turn(event: KeyboardEvent) {

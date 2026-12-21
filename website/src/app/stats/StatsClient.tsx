@@ -15,6 +15,7 @@ interface Stats {
   unique_sessions: number;
   prev_unique_sessions: number;
   active_now: number;
+  ai_referrals?: { source: string; visits: number }[];
   content_breakdown: { model: string; views: number; pct: number }[];
   daily_visitors: { day: string; visitors: number; views: number }[];
   hourly_heatmap: { dow: number; hour: number; views: number }[];
@@ -120,6 +121,19 @@ export default function StatsClient() {
               ))}
             </dl>
           </section>
+          {stats.ai_referrals && (
+            <section className="stats-panel">
+              <h2>AI referrals</h2>
+              <p className="hint">
+                {stats.ai_referrals.length ? "Sessions with a known AI referrer. Visits without a referrer are excluded." : "No recognized AI referrals in this period."}
+              </p>
+              <dl className="stats-downloads">
+                {stats.ai_referrals.map(({ source, visits }) => (
+                  <div key={source}><dt>{source}</dt><dd>{visits.toLocaleString()}</dd></div>
+                ))}
+              </dl>
+            </section>
+          )}
         </>
       ) : !failed && (
         <div className="stats-panel stats-loading" role="status">Loading stats…</div>

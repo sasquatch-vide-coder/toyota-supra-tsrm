@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { withPageTitles } from "@/lib/pages";
 import PageIndex from "@/components/PageIndex";
 import { notFound } from "next/navigation";
 import { loadSections } from "@/lib/sections";
@@ -19,7 +20,8 @@ export async function generateMetadata({
   if (!modelDef) return {};
 
   const sections = loadSections(`${model}-ewd`);
-  const sectionInfo = sections.find((s) => s.code === section);
+  const raw = sections.find((s) => s.code === section);
+  const sectionInfo = raw && withPageTitles(`${model}-ewd`, raw);
   if (!sectionInfo) return {};
 
   const topics = Array.from(
@@ -46,7 +48,8 @@ export default async function EwdSectionPage({
   if (!modelDef) notFound();
 
   const sections = loadSections(`${model}-ewd`);
-  const sectionInfo = sections.find((s) => s.code === section);
+  const raw = sections.find((s) => s.code === section);
+  const sectionInfo = raw && withPageTitles(`${model}-ewd`, raw);
   if (!sectionInfo) notFound();
 
   return (

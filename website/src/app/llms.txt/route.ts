@@ -11,7 +11,7 @@ export function GET() {
   const lines: string[] = [
     "# TSRM — Toyota Supra Technical Service Repair Manuals",
     "",
-    "> Free, searchable Toyota Supra factory service manuals (TSRM), and electrical wiring diagrams (EWD) for the MK2 (A60, 1982–1986), MK3 (A70, 1986.5–1992) and MK4 (A80, 1993–2002). Every manual page is a scanned image with an OCR transcript.",
+    "> Free, searchable Toyota Supra factory service manuals (TSRM), and electrical wiring diagrams (EWD) for the MK2 (A60, 1982–1986), MK3 (A70, 1986.5–1992) and MK4 (A80, 1993–2002). Pages are scanned images with OCR transcripts where available.",
     "",
     "Not affiliated with Toyota Motor Corporation. Content is scanned factory documentation; verify critical values (torque specs, part numbers) against the page image.",
     "",
@@ -20,7 +20,8 @@ export function GET() {
     `- Page (HTML): ${BASE}/{model}/{tsrm|ewd}/{SECTION}/{page} — page scan plus an OCR transcript in a <details> block, BreadcrumbList + TechArticle JSON-LD.`,
     `- Page (JSON): ${BASE}/api/pages/{model}/{tsrm|ewd}/{SECTION}/{page} — title, section, ocr_text, image URL, prev/next links. CORS enabled.`,
     `- Page (Markdown): same URL with ?format=md, or send Accept: text/markdown.`,
-    `- Full-text search: ${BASE}/api/search?q={query}&model={mk2|mk3|mk4} — JSON results with section, page, title and matching text.`,
+    `- [Quick Answers](${BASE}/answers) includes factory specifications and diagnostic notes. Follow the cited scans for test conditions, model years and full procedures.`,
+    `- Search questions and pages at ${BASE}/api/search?q={query}&model=all&doc=both. JSON includes answers with source paths and results with manual page paths. Use model=mk2, mk3 or mk4 and doc=tsrm or ewd to narrow results.`,
     `- Sitemap: ${BASE}/sitemap.xml (all pages). Robots: ${BASE}/robots.txt (AI crawlers allowed).`,
     "",
     "Model ids: mk2 (A60), mk3 (A70), mk4 (A80). Document ids: tsrm (repair manual), ewd (wiring diagrams). Section codes are upper-case (EM, FI, BR, …); pages are 1-based integers.",
@@ -34,6 +35,7 @@ export function GET() {
 
     lines.push(`## ${shortName(m)} Toyota Supra (${m.generation}) — ${m.year} — ${m.engines}`, "");
     lines.push(`- [${m.name} hub](${BASE}/${m.id}): ${m.summary}`);
+    lines.push(`- [${m.name} Quick Answers](${BASE}/answers/${m.id})`);
     if (tsrm.length) {
       lines.push(`- [Repair Manual](${BASE}/${m.id}/tsrm): ${tsrm.length} sections, ${pages(tsrm)} pages`);
       for (const s of tsrm) lines.push(`  - [${s.name} (${s.code})](${BASE}/${m.id}/tsrm/${s.code}): ${s.pages} pages`);
@@ -48,7 +50,7 @@ export function GET() {
   lines.push(
     "## Optional",
     "",
-    `- [Offline downloads](${BASE}/#collections): per-model ZIP archives with every page image and an offline HTML viewer`,
+    `- [Offline downloads](${BASE}/#downloads): per-model ZIP archives with every page image and an offline HTML viewer`,
     ""
   );
 

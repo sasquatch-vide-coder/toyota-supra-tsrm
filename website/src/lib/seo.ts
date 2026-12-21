@@ -6,7 +6,7 @@ const SMALL_WORDS = new Set([
 
 // Common automotive acronyms that should stay upper-case when title-casing OCR headings.
 const KEEP_UPPER = new Set([
-  "EFI", "ECU", "ECT", "SST", "EGR", "PCV", "ABS", "SRS", "TEMS", "ISC", "VSV", "TCCS", "MAF",
+  "SAE", "SSM", "EFI", "ECU", "ECT", "SST", "EGR", "PCV", "ABS", "SRS", "TEMS", "ISC", "VSV", "TCCS", "MAF",
   "TPS", "EVAP", "IAC", "SFI", "MFI", "TDC", "BDC", "OHC", "DOHC", "ATF", "MT", "AT", "TRAC",
   "ELR", "EWD", "TSRM", "USA", "PS", "LH", "RH", "FR", "RR", "EMS", "IIA", "AC", "DC", "CCO",
   "TWC", "HAC", "EBCV", "VCV", "BVSV", "TVV", "TVIS", "ACIS", "VSC", "ECM", "OBD", "PTC",
@@ -64,11 +64,10 @@ export function ocrSnippet(text: string | undefined | null, max = 150): string {
   return (lastSpace > max * 0.6 ? cut.slice(0, lastSpace) : cut).trim() + "…";
 }
 
-/** Page title when it adds information beyond the section header, else "". */
-export function distinctPageTitle(title: string | undefined, sectionHeader: string | undefined, sectionName: string): string {
+/** Page title when it adds information beyond the section name, else "". */
+export function distinctPageTitle(title: string | undefined, sectionName: string): string {
   const t = titleCase(title);
   if (!t) return "";
-  if (t.toLowerCase() === titleCase(sectionHeader).toLowerCase()) return "";
   if (t.toLowerCase() === sectionName.toLowerCase()) return "";
   return t;
 }
