@@ -189,9 +189,11 @@ dialog::backdrop { background: rgb(0 0 0 / 68%); backdrop-filter: blur(4px); }
 .search-hits a:hover, .search-hits a.selected { background: var(--color-surface-high); }
 .panel .search-hits { overflow: auto; max-height: max(20dvh, 80dvh - 300px); }
 
+@media (max-width: 1000px) {
+  .top-links { gap: 14px; margin-left: 20px; }
+}
 @media (max-width: 940px) {
   :root { --gutter: 4vw; }
-  .top-links { gap: 20px; margin-left: 36px; }
   .utilities { gap: 4px; }
   .bookmark-link span { display: none; }
   .bookmark-link { width: 44px; justify-content: center; }

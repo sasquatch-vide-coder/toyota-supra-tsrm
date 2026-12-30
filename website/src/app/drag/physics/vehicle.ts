@@ -1,0 +1,479 @@
+import { torqueAt } from "../engine";
+import type { Ground, Spot } from "./ground";
+import { ASPHALT, flat } from "./ground";
+import { AMBIENT, hold, warmed, type Rubber } from "./tire";
+
+// A car as a rigid body on four sprung wheels, for any track. The tires push it, the engine turns the
+// back ones through a clutch, a gearbox and a limited-slip differential, and weight moves between the
+// wheels as the springs let it. Nothing in here knows about drag racing. Forward is -z and y is up;
+// yaw, steering and the pull of a turn count to the left.
+
+type Vector = [x: number, y: number, z: number];
+
+export type Setup = {
+  mass: number;
+  inertia: Vector; // about the axes across, up and along the car, kg m²
+  center: { height: number; z: number }; // of mass; z from the middle of the wheelbase
+  axles: [front: number, rear: number];
+  track: number; // between the middles of a pair of tires
+  radius: number; // of the tires
+  size: [width: number, front: number, rear: number]; // of the body, from the middle of the wheelbase
+  tires: [front: Rubber, rear: Rubber];
+  springs: [front: number, rear: number]; // N/m at each wheel
+  damping: [front: number, rear: number]; // N s/m
+  bars: [front: number, rear: number]; // anti-roll, N/m
+  brakes: [front: number, rear: number]; // most torque at each wheel, N m
+  stopping: number; // times the grip the tires have with the brakes full on; 1 is a real car
+  lock: number; // most the front wheels can turn, radians
+  drag: number; // N per (m/s)²
+  rolling: number; // N
+  engine: { torque: [rpm: number, newtonMetres: number][]; redline: number; idle: number; lag: number; spool: number; inertia: number; braking: number };
+  gears: { ratios: number[]; final: number; through: number; shift: number }; // through is the share that gets through
+};
+
+/** What the driver does. */
+export type Controls = {
+  throttle: number;
+  brake: number;
+  steer: number; // -1 is all the way to the right, 1 to the left
+  front: boolean; // brake the front wheels only, to spin the rear ones
+};
+
+export class Wheel {
+  spin = 0; // radians per second
+  angle = 0; // how far it has rolled, radians
+  load = 0; // N
+  along = 0; // how far the tread is stretched, m
+  across = 0;
+  slide = 0; // how much faster than the road the tread turns, m/s
+  slip = 0; // times the slip at which it holds best
+  temperature = AMBIENT;
+  wet = 0; // 1 is dripping
+  melted = 0; // 1 slides on a film of its own rubber
+  travel = 0; // of the spring from where it rests, m
+  x = 0; // of the patch that touches the road
+  z = 0;
+  push = 0; // forward force on the car, N
+  // Kept from one part of a step to the next.
+  ground: Spot = { height: 0, normal: [0, 1, 0], surface: ASPHALT };
+  px = 0; py = 0; pz = 0;
+  fx = 0; fy = 0; fz = 0;
+  sx = 0; sy = 0; sz = 0;
+  v = 0; vSide = 0;
+  most = 0; steady = 0; stiff = 0; ease = 0; side = 0; squash = 0; rate = 0; brake = 0;
+
+  constructor(
+    readonly rubber: Rubber,
+    readonly rated: number,
+  ) {}
+
+  /** How the tread holds for its temperature and any water on it, 1 being what it is rated at. */
+  get warmth() {
+    return warmed(this.rubber.warmth, this.temperature) * (1 - 0.22 * this.wet);
+  }
+}
+
+const G = 9.81;
+const RAD = (2 * Math.PI) / 60; // from rpm
+const TURNING = 1.5; // wheel, tire and hub, kg m²
+const REACH = [0.22, 0.34]; // m a tread rolls until it has taken up a new slip, along and across
+const DEEPEST = 14; // times the best slip a stretched tread remembers
+const ANTI = 0.45; // share of the squat and dive that the suspension arms take up themselves
+export const TENDER = 0.1; // grip lost as the load on a tire doubles
+const REVS_UP = 3600; // how fast the driver lets the engine rev with the clutch in, rpm/s
+const REVS_DOWN = 2000;
+export const STEP = 1 / 480;
+
+export class Vehicle {
+  readonly controls: Controls = { throttle: 0, brake: 0, steer: 0, front: false };
+  readonly position: Vector;
+  readonly velocity: Vector = [0, 0, 0];
+  readonly turning: Vector = [0, 0, 0];
+  readonly attitude: [x: number, y: number, z: number, w: number] = [0, 0, 0, 1];
+  readonly wheels: Wheel[];
+  rpm: number;
+  gear = 1; // 0 is reverse
+  boost = 0; // 0 is idle vacuum, 1 the full pressure of the turbo
+  shifting = 0; // s until the next gear is in
+  clutch = 0; // most torque it lets through, N m; the driver's left foot
+  steady = 0; // rpm the driver holds while slipping the clutch, if any
+  assist = true; // the driver feels for the limit of the tires instead of flooring it
+  spinning = false; // the rear tires have let go
+  impact = 0; // speed into a wall or another car in the last step, m/s
+  time = 0;
+  // Which way the body points: to its right, up and back.
+  readonly right: Vector = [1, 0, 0];
+  readonly up: Vector = [0, 1, 0];
+  readonly back: Vector = [0, 0, 1];
+  private spare = 0;
+  private readonly rest: [front: number, rear: number]; // length of each spring when the car stands still
+  private readonly free: [front: number, rear: number]; // and off the ground
+
+  constructor(
+    readonly setup: Setup,
+    readonly ground: Ground = flat(ASPHALT),
+    private readonly day = 1, // times the grip, for a good or a bad day
+  ) {
+    const { mass, axles, center, springs, tires, engine } = setup;
+    const base = axles[1] - axles[0];
+    const loads = [axles[1] - center.z, center.z - axles[0]].map((arm) => (mass * G * arm) / base / 2);
+    this.wheels = [0, 0, 1, 1].map((end) => new Wheel(tires[end], loads[end]));
+    this.rest = [center.height, center.height];
+    this.free = [center.height + loads[0] / springs[0], center.height + loads[1] / springs[1]];
+    this.position = [0, center.height, center.z];
+    this.rpm = engine.idle;
+    this.wheels.forEach((wheel, i) => (wheel.load = loads[i >> 1]));
+    this.place(0, 0, 0);
+  }
+
+  /** Puts the car somewhere, at a standstill unless told otherwise. */
+  place(x: number, z: number, yaw: number, speed = 0, sideways = 0, turning = 0) {
+    const { center, radius } = this.setup;
+    const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
+    const spot = this.wheels[0].ground;
+    this.ground(x, z, spot);
+    this.position[0] = x + sin * center.z;
+    this.position[1] = spot.height + center.height;
+    this.position[2] = z + cos * center.z;
+    this.velocity[0] = -sin * speed + cos * sideways;
+    this.velocity[1] = 0;
+    this.velocity[2] = -cos * speed - sin * sideways;
+    this.turning.fill(0);
+    this.turning[1] = turning;
+    // Lean with the ground: from straight up to its normal, then round to the heading.
+    const [nx, ny, nz] = spot.normal;
+    const tilt = Math.hypot(nz, 1 + ny, nx);
+    const [ax, aw, az] = [nz / tilt, (1 + ny) / tilt, -nx / tilt];
+    const [hs, hc] = [Math.sin(yaw / 2), Math.cos(yaw / 2)];
+    Object.assign(this.attitude, [ax * hc - az * hs, aw * hs, az * hc + ax * hs, aw * hc]);
+    this.point();
+    for (const wheel of this.wheels) {
+      wheel.spin = speed / radius;
+      wheel.along = wheel.across = wheel.slide = wheel.slip = wheel.travel = wheel.rate = wheel.push = 0;
+    }
+    this.spinning = false;
+    this.impact = 0;
+  }
+
+  /** Moves the car as it is, still sitting on its springs the way it was. */
+  move(x: number, z: number, yaw: number, speed: number, sideways: number, turning: number) {
+    const half = (yaw - this.yaw) / 2;
+    const [s, c] = [Math.sin(half), Math.cos(half)];
+    const [ax, ay, az, aw] = this.attitude;
+    Object.assign(this.attitude, [c * ax + s * az, c * ay + s * aw, c * az - s * ax, c * aw - s * ay]);
+    this.point();
+    this.position[0] += x - this.x;
+    this.position[2] += z - this.z;
+    this.velocity[0] = this.right[0] * sideways - this.back[0] * speed;
+    this.velocity[2] = this.right[2] * sideways - this.back[2] * speed;
+    this.turning[1] = turning;
+  }
+
+  get x() {
+    return this.position[0] - this.back[0] * this.setup.center.z;
+  }
+  get z() {
+    return this.position[2] - this.back[2] * this.setup.center.z;
+  }
+  get yaw() {
+    return Math.atan2(this.back[0], this.back[2]);
+  }
+  /** How far the body leans back and to the left, and how far it has risen on its springs. */
+  get lean() {
+    const w = this.wheels.map((wheel) => wheel.travel);
+    const base = this.setup.axles[1] - this.setup.axles[0];
+    return {
+      pitch: (w[0] + w[1] - w[2] - w[3]) / 2 / base,
+      roll: (w[1] + w[3] - w[0] - w[2]) / 2 / this.setup.track,
+      rise: (w[0] + w[1] + w[2] + w[3]) / 4,
+    };
+  }
+  /** Forward speed, m/s. */
+  get speed() {
+    const [v, b] = [this.velocity, this.back];
+    return -(v[0] * b[0] + v[1] * b[1] + v[2] * b[2]);
+  }
+  /** To the right, m/s. */
+  get sideways() {
+    const [v, r] = [this.velocity, this.right];
+    return v[0] * r[0] + v[1] * r[1] + v[2] * r[2];
+  }
+  get reduction() {
+    const { ratios, final } = this.setup.gears;
+    return (this.gear ? ratios[this.gear - 1] : -ratios[0]) * final;
+  }
+  /** What the engine would turn at with the clutch out, rpm. */
+  get coupled() {
+    return ((this.wheels[2].spin + this.wheels[3].spin) / 2) * this.reduction / RAD;
+  }
+
+  shift(gear: number) {
+    if (gear === this.gear) return;
+    this.gear = gear;
+    this.shifting = this.setup.gears.shift;
+  }
+
+  /** Runs the car on, in steps too short for the display's own rate to matter. */
+  advance(seconds: number) {
+    this.spare += seconds;
+    while (this.spare > 1e-9) {
+      const dt = Math.min(this.spare, STEP);
+      this.step(dt);
+      this.spare -= dt;
+    }
+  }
+
+  private point() {
+    const [x, y, z, w] = this.attitude;
+    const { right, up, back } = this;
+    right[0] = 1 - 2 * (y * y + z * z);
+    right[1] = 2 * (x * y + w * z);
+    right[2] = 2 * (x * z - w * y);
+    up[0] = 2 * (x * y - w * z);
+    up[1] = 1 - 2 * (x * x + z * z);
+    up[2] = 2 * (y * z + w * x);
+    back[0] = 2 * (x * z + w * y);
+    back[1] = 2 * (y * z - w * x);
+    back[2] = 1 - 2 * (x * x + y * y);
+  }
+
+  step(dt: number) {
+    const { setup, wheels, position, velocity, turning, right, up, back, controls } = this;
+    const { axles, center, track, radius, springs, damping, bars, mass } = setup;
+    const angle = controls.steer * setup.lock;
+    const [steerSin, steerCos] = [Math.sin(angle), Math.cos(angle)];
+    this.time += dt;
+
+    // How hard the ground pushes back on each spring.
+    for (let i = 0; i < 4; i++) {
+      const wheel = wheels[i];
+      const end = i >> 1;
+      const [x, z] = [(i % 2 ? track : -track) / 2, axles[end] - center.z];
+      const rx = right[0] * x + back[0] * z,
+        ry = right[1] * x + back[1] * z,
+        rz = right[2] * x + back[2] * z;
+      this.ground(position[0] + rx, position[2] + rz, wheel.ground);
+      const { height, normal } = wheel.ground;
+      const facing = Math.max(0.3, up[0] * normal[0] + up[1] * normal[1] + up[2] * normal[2]);
+      const length = Math.max(0.1, ((position[1] + ry - height) * normal[1]) / facing);
+      wheel.px = rx - up[0] * length;
+      wheel.py = ry - up[1] * length;
+      wheel.pz = rz - up[2] * length;
+      wheel.x = position[0] + wheel.px;
+      wheel.z = position[2] + wheel.pz;
+      const vx = velocity[0] + turning[1] * wheel.pz - turning[2] * wheel.py,
+        vy = velocity[1] + turning[2] * wheel.px - turning[0] * wheel.pz,
+        vz = velocity[2] + turning[0] * wheel.py - turning[1] * wheel.px;
+      wheel.squash = this.free[end] - length;
+      wheel.rate = -(vx * normal[0] + vy * normal[1] + vz * normal[2]) / facing;
+      wheel.travel = length - this.rest[end];
+      // Which way the wheel faces along the ground.
+      const [cos, sin] = end ? [1, 0] : [steerCos, steerSin];
+      let fx = -back[0] * cos - right[0] * sin,
+        fy = -back[1] * cos - right[1] * sin,
+        fz = -back[2] * cos - right[2] * sin;
+      const into = fx * normal[0] + fy * normal[1] + fz * normal[2];
+      fx -= into * normal[0];
+      fy -= into * normal[1];
+      fz -= into * normal[2];
+      const scale = 1 / Math.hypot(fx, fy, fz);
+      wheel.fx = fx *= scale;
+      wheel.fy = fy *= scale;
+      wheel.fz = fz *= scale;
+      wheel.sx = fy * normal[2] - fz * normal[1];
+      wheel.sy = fz * normal[0] - fx * normal[2];
+      wheel.sz = fx * normal[1] - fy * normal[0];
+      wheel.v = vx * fx + vy * fy + vz * fz;
+      wheel.vSide = vx * wheel.sx + vy * wheel.sy + vz * wheel.sz;
+    }
+    const push = wheels[0].push + wheels[1].push + wheels[2].push + wheels[3].push;
+    const carried = (ANTI * push * center.height) / (axles[1] - axles[0]) / 2;
+    for (let i = 0; i < 4; i++) {
+      const wheel = wheels[i];
+      const end = i >> 1;
+      const spring = springs[end] * wheel.squash + damping[end] * wheel.rate + bars[end] * (wheel.squash - wheels[i ^ 1].squash);
+      const stop = Math.max(0, -wheel.travel - 0.07) * springs[end] * 4;
+      wheel.load = wheel.squash > 0 ? Math.max(0, spring + stop + (end ? carried : -carried)) : 0;
+      this.grip(wheel, dt);
+    }
+
+    this.drive(dt);
+
+    // Every force on the body, and how it turns it.
+    let fx = 0, fy = -mass * G, fz = 0, tx = 0, ty = 0, tz = 0;
+    for (const wheel of wheels) {
+      const { normal, surface } = wheel.ground;
+      const rolls = Math.max(-1, Math.min(1, wheel.v / 0.4)) * setup.rolling * surface.drag * (wheel.load / (mass * G));
+      const along = wheel.push - rolls;
+      const x = normal[0] * wheel.load + wheel.fx * along + wheel.sx * wheel.side,
+        y = normal[1] * wheel.load + wheel.fy * along + wheel.sy * wheel.side,
+        z = normal[2] * wheel.load + wheel.fz * along + wheel.sz * wheel.side;
+      fx += x;
+      fy += y;
+      fz += z;
+      tx += wheel.py * z - wheel.pz * y;
+      ty += wheel.pz * x - wheel.px * z;
+      tz += wheel.px * y - wheel.py * x;
+    }
+    const wind = setup.drag * Math.hypot(velocity[0], velocity[1], velocity[2]);
+    velocity[0] += ((fx - wind * velocity[0]) / mass) * dt;
+    velocity[1] += ((fy - wind * velocity[1]) / mass) * dt;
+    velocity[2] += ((fz - wind * velocity[2]) / mass) * dt;
+    this.twist(tx * dt, ty * dt, tz * dt);
+    for (let i = 0; i < 3; i++) position[i] += velocity[i] * dt;
+    const { attitude } = this;
+    const [x, y, z, w] = attitude;
+    const [hx, hy, hz] = [(turning[0] * dt) / 2, (turning[1] * dt) / 2, (turning[2] * dt) / 2];
+    attitude[0] = x + hx * w + hy * z - hz * y;
+    attitude[1] = y + hy * w + hz * x - hx * z;
+    attitude[2] = z + hz * w + hx * y - hy * x;
+    attitude[3] = w - hx * x - hy * y - hz * z;
+    const size = Math.hypot(...attitude);
+    for (let i = 0; i < 4; i++) attitude[i] /= size;
+    this.point();
+  }
+
+  /** Changes how the body turns by an angular impulse, N m s. */
+  private twist(x: number, y: number, z: number) {
+    const { turning, right, up, back } = this;
+    const { inertia } = this.setup;
+    [right, up, back].forEach((axis, i) => {
+      const share = (x * axis[0] + y * axis[1] + z * axis[2]) / inertia[i];
+      turning[0] += axis[0] * share;
+      turning[1] += axis[1] * share;
+      turning[2] += axis[2] * share;
+    });
+  }
+
+  /** A knock at a point on the ground plan, N s. */
+  strike(x: number, z: number, ix: number, iz: number) {
+    const { velocity, position } = this;
+    velocity[0] += ix / this.setup.mass;
+    velocity[2] += iz / this.setup.mass;
+    this.twist(0, (z - position[2]) * ix - (x - position[0]) * iz, 0);
+  }
+
+  /** What a tire could do in this step: its force with the wheel turning on as it does, and how that answers to its spin. */
+  private grip(wheel: Wheel, dt: number) {
+    const { rubber, ground, load, rated } = wheel;
+    const { radius } = this.setup;
+    const { surface } = ground;
+    // A tire racing in a puddle flings the water out from under itself.
+    const soaked = Math.max(0.05, 1 - Math.abs(wheel.slide) / 7);
+    if (surface.wet) wheel.wet += (soaked - wheel.wet) * Math.min(1, dt * (soaked > wheel.wet ? 12 : 1.5));
+    wheel.most =
+      load * rubber.grip * Math.max(0.5, 1 - TENDER * (load / rated - 1)) * surface.grip * this.day * wheel.warmth *
+      (this.controls.front ? 1 : 1 + (this.setup.stopping - 1) * this.controls.brake);
+    const speed = Math.abs(wheel.v);
+    const slide = wheel.spin * radius - wheel.v;
+    const [alongEase, acrossEase] = [1 + (dt * speed) / REACH[0], 1 + (dt * speed) / REACH[1]];
+    let along = (wheel.along + dt * slide) / alongEase,
+      across = (wheel.across - dt * wheel.vSide) / acrossEase;
+    // The tread damps its own spring, which matters at a standstill.
+    const damp = 0.014 / (1 + speed);
+    const [bestAlong, bestAcross] = [rubber.slip[0] * REACH[0], rubber.slip[1] * REACH[1]];
+    const stretched = Math.hypot(along / bestAlong, across / bestAcross);
+    // Past its best the tread only stays stretched for as long as it keeps sliding.
+    const deepest = Math.min(DEEPEST, 1.1 + Math.hypot(slide / rubber.slip[0], wheel.vSide / rubber.slip[1]) / (speed + 0.5));
+    if (stretched > deepest) {
+      along *= deepest / stretched;
+      across *= deepest / stretched;
+    }
+    wheel.along = along;
+    wheel.across = across;
+    const a = (along + damp * slide) / bestAlong,
+      b = (across - damp * wheel.vSide) / bestAcross;
+    const slip = Math.hypot(a, b);
+    // Rubber that keeps racing over the road melts, and slides on its own film.
+    const melting = Math.max(0, Math.min(1, (Math.abs(slide) - 5) / 8));
+    wheel.melted += (melting - wheel.melted) * dt * (melting > wheel.melted ? 0.8 : 4);
+    const share = slip > 1e-6 ? (wheel.most * hold(slip) * (1 - 0.26 * wheel.melted)) / slip : wheel.most * 2.9;
+    wheel.slip = slip;
+    wheel.slide = slide;
+    wheel.steady = share * a;
+    wheel.side = share * b;
+    wheel.stiff = share / bestAlong;
+    wheel.ease = dt / alongEase + damp;
+    wheel.brake = 0;
+  }
+
+  /** Turns the wheels: the engine through the clutch, the brakes and the road all at once, as each depends on the others. */
+  private drive(dt: number) {
+    const { setup, wheels, controls } = this;
+    const { radius, engine, gears, brakes } = setup;
+    const [left, right] = [wheels[2], wheels[3]];
+    const reduction = this.reduction;
+
+    // The tires have let go once they turn well past their best slip, and hold again when they are back at road speed.
+    const slide = Math.max(left.slide, right.slide) * Math.sign(reduction);
+    if (slide > 0.9 && Math.max(left.slip, right.slip) > 1.6) this.spinning = true;
+    else if (slide < 0.25 || Math.min(left.slip, right.slip) < 0.8) this.spinning = false;
+
+    // Torque at the crank.
+    const throttle = this.shifting > 0 ? 0 : Math.max(0, Math.min(1, controls.throttle));
+    this.shifting = Math.max(0, this.shifting - dt);
+    const target = this.shifting > 0 ? 0.35 : throttle;
+    this.boost += (Math.min(target, this.clutch ? 1 : Math.min(0.5, (this.rpm - engine.idle) / 8000)) - this.boost) * (this.shifting > 0 || target < this.boost ? 7 : this.clutch ? 3.6 * engine.spool : 3) * dt;
+    const pull = torqueAt(engine.torque, Math.min(engine.redline, Math.max(0, this.rpm))) * (1 - engine.lag * (1 - this.boost));
+    let torque = this.rpm >= engine.redline ? 0 : pull * throttle;
+    const geared = Math.abs(reduction) * gears.through;
+    const slipping = this.rpm > Math.abs(this.coupled) + 30;
+    if (this.assist && !this.spinning && !(this.steady && slipping)) {
+      // A tire that also corners has less left to push with.
+      const spare = [left, right].reduce((sum, w) => sum + Math.sqrt(Math.max(0.05, w.most ** 2 - w.side ** 2)), 0);
+      torque = Math.min(torque, (0.97 * spare * radius) / geared);
+    }
+    torque -= engine.braking * (1 - throttle) * Math.min(1, Math.max(0, (this.rpm - engine.idle) / 1500));
+
+    const open = this.shifting > 0 || this.clutch <= 0;
+    let through = 0;
+    // How freely each rear wheel turns, as the tire gives way.
+    const [loose1, loose2] = [left, right].map((w) => TURNING + dt * radius * radius * w.stiff * w.ease);
+    if (open) {
+      if (this.shifting > 0) this.rpm += (Math.min(engine.redline, Math.max(this.steady || engine.idle, this.coupled)) - this.rpm) * Math.min(1, 12 * dt);
+      else this.rpm += (throttle * REVS_UP - (1 - throttle) * REVS_DOWN) * dt;
+    } else {
+      const spin = this.rpm * RAD;
+      const wheel = (left.spin + right.spin) / 2;
+      // While it slips the driver eases the gas to hold the revs.
+      if (this.steady && slipping) torque = Math.min(torque, this.clutch + (this.steady - this.rpm) * RAD * engine.inertia * 25);
+      const gives = (1 / loose1 + 1 / loose2) / 4;
+      const drags = (left.steady / loose1 + right.steady / loose2) * (radius / 2);
+      const held =
+        (spin - reduction * wheel + (dt * torque) / engine.inertia + dt * reduction * drags) /
+        (dt / engine.inertia + dt * reduction * reduction * gears.through * gives);
+      through = Math.max(-this.clutch, Math.min(this.clutch, held));
+      this.rpm = (spin + (dt * (torque - through)) / engine.inertia) / RAD;
+    }
+    this.rpm = Math.min(engine.redline, Math.max(engine.idle, this.rpm));
+
+    const axle = through * reduction * gears.through;
+    // The differential pulls the faster wheel back towards the slower one.
+    const most = 60 + 0.45 * Math.abs(axle);
+    const bind = Math.max(-most, Math.min(most, ((left.spin - right.spin) * Math.min(loose1, loose2)) / (4 * dt)));
+    for (let i = 0; i < 4; i++) {
+      const wheel = wheels[i];
+      const end = i >> 1;
+      const driven = end ? axle / 2 + (i === 2 ? -bind : bind) : 0;
+      const freely = TURNING + dt * radius * radius * wheel.stiff * wheel.ease;
+      let change = (dt * (driven - radius * wheel.steady)) / freely;
+      let press = controls.front && end ? 0 : controls.brake * brakes[end];
+      // Anti-lock: the driver eases off just before the wheel stops turning.
+      if (this.assist && !controls.front && Math.abs(wheel.v) > 2.5) press = Math.min(press, 0.96 * Math.sqrt(Math.max(0.05, wheel.most ** 2 - wheel.side ** 2)) * radius);
+      if (press > 0) {
+        const most = (dt * press) / freely;
+        const spin = wheel.spin + change;
+        change += Math.max(-most, Math.min(most, -spin));
+      }
+      wheel.spin += change;
+      wheel.angle += wheel.spin * dt;
+      wheel.push = Math.max(-wheel.most, Math.min(wheel.most, wheel.steady + wheel.stiff * wheel.ease * radius * change));
+      // Rubbing heats the tread, and the air and the road cool it.
+      const heat = Math.hypot(wheel.push * wheel.slide, wheel.side * wheel.vSide);
+      const wet = wheel.wet;
+      wheel.temperature += ((heat * (1 - 0.5 * wet)) / 2100 - (wheel.temperature - AMBIENT) * (0.012 + 0.0004 * Math.abs(wheel.v) + 0.1 * wet)) * dt;
+      if (!wheel.ground.surface.wet) wheel.wet *= Math.exp(-dt * (0.05 + Math.abs(wheel.v) / 3 + Math.abs(wheel.slide) / 5));
+    }
+
+  }
+}

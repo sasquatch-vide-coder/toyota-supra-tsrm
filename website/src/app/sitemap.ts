@@ -15,6 +15,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 1.0,
   });
 
+  entries.push({ url: `${baseUrl}/drag` });
+  entries.push({ url: `${baseUrl}/drag/garage` });
   entries.push({ url: `${baseUrl}/answers` });
   for (const item of answers) entries.push({ url: baseUrl + answerPath(item) });
 

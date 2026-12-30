@@ -1,0 +1,32 @@
+The cars are original 3D models made for this site with the scripts in scripts/supra_model.
+They are not Toyota products and use no third-party model files.
+meshoptimizer by Arseny Kapoulkine compresses and unpacks them (MIT License).
+https://github.com/zeux/meshoptimizer
+
+The trees, the grass, the crowd and the workshop are original too, made with the scripts in
+scripts/drag_scenery and scripts/supra_model.
+
+The track and cockpit use locally adapted CC0 textures from Poly Haven.
+https://polyhaven.com/license
+
+Sunset panorama
+Kiara 8 Sunset by Greg Zaal
+https://polyhaven.com/a/kiara_8_sunset
+Industrial Sunset (Pure Sky) by Sergej Majboroda and Jarod Guest
+https://polyhaven.com/a/industrial_sunset_puresky
+
+Road color and normal maps
+Asphalt Pit Lane by Dimitrios Savva
+https://polyhaven.com/a/asphalt_pit_lane
+
+Barriers and buildings
+Concrete Wall 007 by Charlotte Baglioni, Rico Cilliers and Dario Barresi
+https://polyhaven.com/a/concrete_wall_007
+
+Cockpit grain
+Brown Leather by Rob Tuytel
+https://polyhaven.com/a/brown_leather
+
+Trackside terrain
+Withered Grass by Charlotte Baglioni
+https://polyhaven.com/a/withered_grass

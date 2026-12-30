@@ -99,6 +99,7 @@ export default function WorkshopHeader({ model, doc, children }: {
       <button onClick={() => setPanel("wiring")}>Wiring diagrams</button>
       <button aria-haspopup="dialog" onClick={() => setPanel("downloads")}>Downloads</button>
       <Link href="/stats" aria-current={path === "/stats" ? "page" : undefined}>Stats</Link>
+      <Link href="/drag" prefetch={false}>Drag strip</Link>
     </>
   );
 
