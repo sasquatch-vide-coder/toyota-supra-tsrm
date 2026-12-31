@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { Car } from "../cars";
-import { optics } from "../optics";
+import { density, optics } from "../optics";
 import { loadCar, loadModel, makeCar } from "./car";
 import { loadRoom, makeRoom } from "./room";
 import { engineOf, type Levels } from "../upgrades";
@@ -107,7 +107,7 @@ export async function createGarage(canvas: HTMLCanvasElement, signal: AbortSigna
   function resize() {
     const w = Math.max(1, canvas.clientWidth),
       h = Math.max(1, canvas.clientHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.85, Math.sqrt(2850000 / (w * h))));
+    renderer.setPixelRatio(density(w, h));
     renderer.setSize(w, h, false);
     image.resize();
     camera.aspect = w / h;

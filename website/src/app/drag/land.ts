@@ -1,10 +1,11 @@
 import * as THREE from "three";
 import { across, APRON, EDGE, END, GRID, MIDDLE, RAILS, RETURN, ROAD, ROADS, type Side } from "./course";
 import { mesh, PI } from "./geometry";
-import { LAYER, SUN, type Site } from "./light";
+import type { Site } from "./light";
+import { grove, meadow, randomSource, type Caster, type Lie } from "./plants";
 
 // The country round the raceway: ground that rolls away from it, grass that stands on it and moves in the wind,
-// and trees. Plants are pictures taken from four sides of the sun by scripts/drag_scenery/plants.py.
+// and trees.
 
 const SIDES: Side[] = [-1, 1];
 const { smoothstep } = THREE.MathUtils;
@@ -75,64 +76,6 @@ const ON_PLAN = `vec2 onPlan(vec2 p){ return (p-vec2(${PLAN.x[0].toFixed(1)},${P
 vec2 growth(sampler2D plan,vec2 p){ vec2 q=onPlan(p); vec2 g=textureLod(plan,q,0.).rg; vec2 off_=abs(q-.5); return max(off_.x,off_.y)>.499?vec2(.8,0.):g; }
 `;
 
-/** Turns a picture card so that it faces the eye, and says which pictures of it to mix for where the sun is. */
-const FACE = `
-attribute vec4 spot; // x, z, size, luck
-attribute float kind;
-varying vec3 vPick; varying vec2 vCard; varying float vKind,vSwap;
-const float SUNWARD=${Math.atan2(SUN.x, -SUN.z).toFixed(5)};
-void picture(vec3 at){
-  vec3 way=at-cameraPosition;
-  float turn=SUNWARD-atan(way.x,-way.z);
-  turn=atan(sin(turn),cos(turn));
-  float view=abs(turn)*${(3 / PI).toFixed(5)};
-  vPick=vec3(min(floor(view),2.),0.,0.); vPick.y=vPick.x+1.; vPick.z=smoothstep(.12,.88,view-vPick.x);
-  float edge=min(abs(turn),3.14159265-abs(turn));
-  vSwap=turn>0.?.5*smoothstep(.12,0.,edge):1.-.5*smoothstep(.12,0.,edge);
-  vCard=uv; vKind=kind;
-}`;
-const MIX = (columns: number, rows: number) => `
-uniform sampler2D plants;
-varying vec3 vPick; varying vec2 vCard; varying float vKind,vSwap;
-vec4 shot(float view,vec2 q){ return texture2D(plants,(vec2(view,${(rows - 1).toFixed(1)}-vKind)+clamp(q,.004,.996))/vec2(${columns.toFixed(1)},${rows.toFixed(1)})); }
-vec4 seenFrom(vec2 q){ return mix(shot(vPick.x,q),shot(vPick.y,q),vPick.z); }
-vec4 plant(){
-  vec2 q=vCard, m=vec2(1.-q.x,q.y);
-  vec4 c=vec4(0.);
-  if(vSwap<.999) c+=seenFrom(q)*(1.-vSwap);
-  if(vSwap>.001) c+=seenFrom(m)*vSwap;
-  return c;
-}
-`;
-/** Plants bring their own light, traced with the sun out. In the shade most of it is missing. */
-const leafy = (material: THREE.MeshStandardMaterial) =>
-  Object.assign(material, {
-    alphaToCoverage: true,
-    alphaTest: 0.3,
-    side: THREE.DoubleSide,
-    // Coverage must not be taken for the shine of the road.
-    blending: THREE.CustomBlending,
-    blendSrc: THREE.OneFactor,
-    blendDst: THREE.ZeroFactor,
-    blendSrcAlpha: THREE.OneFactor,
-    blendDstAlpha: THREE.OneFactor,
-  });
-
-function randomSource(state: number) {
-  return () => (state = (state * 16807) % 2147483647) / 2147483647;
-}
-const card = () => new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
-function instanced(spots: number[], kinds: number[]) {
-  const shape = new THREE.InstancedBufferGeometry();
-  const base = card();
-  shape.index = base.index;
-  Object.assign(shape.attributes, base.attributes);
-  shape.setAttribute("spot", new THREE.InstancedBufferAttribute(new Float32Array(spots), 4));
-  shape.setAttribute("kind", new THREE.InstancedBufferAttribute(new Float32Array(kinds), 1));
-  shape.instanceCount = kinds.length;
-  return shape;
-}
-
 export function land(scene: THREE.Group, site: Site, maps: { verge: THREE.Texture; plants: THREE.Texture; grass: THREE.Texture }) {
   const map = plan();
   // ---------------------------------------------------------------- the ground, finer near the raceway
@@ -193,12 +136,12 @@ export function land(scene: THREE.Group, site: Site, maps: { verge: THREE.Textur
   const SIZES = [11, 15.4, 9.2, 13.4, 2.7, 1.5];
   const spots: number[] = [],
     kinds: number[] = [];
-  const cast: { x: number; z: number; size: number; kind: number }[] = [];
+  const cast: Caster[] = [];
   const plantAt = (x: number, z: number, kind: number, grown: number) => {
     const size = SIZES[kind] * grown;
     spots.push(x, z, size, random());
     kinds.push(kind);
-    if (kind < 5) cast.push({ x, z, size, kind });
+    if (kind < 5) cast.push({ x, y: height(x, z), z, size, kind });
   };
   for (const side of SIDES) {
     // Groves, each mostly of one sort, with a few strays among them.
@@ -224,107 +167,11 @@ export function land(scene: THREE.Group, site: Site, maps: { verge: THREE.Textur
   for (let i = 0; i < 90; i++) plantAt(MIDDLE + (random() - 0.5) * 300, END - 42 - random() * 150, Math.floor(random() * 4), 0.7 + 0.6 * random());
   for (let i = 0; i < 60; i++) plantAt(MIDDLE + (random() - 0.5) * 60, END - 8 - random() * 24, random() < 0.4 ? 4 : 5, 0.7 + 0.6 * random());
 
-  const outOfLight = `
-    float leafLight=mix(.30,1.,lit);
-    vec3 leafShade=mix(vec3(.80,.94,1.22),vec3(1.),lit);`;
-  const trees = leafy(new THREE.MeshStandardMaterial({ roughness: 1 }));
-  maps.plants.anisotropy = 4;
-  site.sited(trees, {
-    key: "trees",
-    cars: false,
-    uniforms: { plants: { value: maps.plants } },
-    vertexHead: "uniform float clock; varying float vTone;\n" + HEIGHT + FACE,
-    facing: "objectNormal=vec3(0.,1.,0.);",
-    place: `
-      vec3 foot=vec3(spot.x,landAt(spot.xy),spot.y);
-      picture(foot+vec3(0.,spot.z*.5,0.));
-      vec2 away=normalize(foot.xz-cameraPosition.xz);
-      // Leaning over gently, each in its own time.
-      float gust=sin(clock*.9+spot.x*.13+spot.y*.09)+.5*sin(clock*2.3+spot.w*40.);
-      float bend=(kind>3.5?.022:.007)*gust*uv.y*uv.y;
-      transformed=foot+vec3(-away.y,0.,away.x)*(position.x+bend)*spot.z+vec3(0.,position.y*spot.z-.02*spot.z,0.);
-      vTone=spot.w;`,
-    // Past its own shadow card.
-    shaded: `worldPosition.xyz+=vec3(${SUN.toArray().map((n) => n.toFixed(4)).join()})*(spot.z*.62+.3);`,
-    head: "varying float vTone;\n" + MIX(4, 6),
-    color: "vec4 leaf=plant(); diffuseColor=vec4(leaf.rgb,smoothstep(.12,.62,leaf.a));",
-    light: outOfLight,
-    out: "outgoingLight=diffuseColor.rgb*2.*leafLight*leafShade*mix(vec3(.80,.88,.84),vec3(1.16,1.08,.94),vTone);",
-  });
-  const wood = mesh(scene, instanced(spots, kinds), trees);
-  wood.frustumCulled = false;
-  wood.receiveShadow = true;
-  // What throws their shadows: cards that face the sun, and that only the sun sees.
-  const shadows = cast.map(({ x, z, size, kind }) => {
-    const shade = new THREE.PlaneGeometry(size, size).translate(0, size * 0.48, 0).rotateY(Math.atan2(SUN.x, SUN.z)).translate(x, height(x, z), z);
-    const uv = shade.attributes.uv;
-    for (let i = 0; i < 4; i++) uv.setXY(i, (0.004 + uv.getX(i) * 0.992) / 4, (5 - kind + 0.004 + uv.getY(i) * 0.992) / 6);
-    return shade;
-  });
-  // In stretches, so that the sun only draws the ones near by.
-  const dark = new THREE.MeshBasicMaterial({ map: maps.plants, alphaTest: 0.45, side: THREE.DoubleSide });
-  for (let z = 260; z > END - 220; z -= 120) {
-    const near = shadows.filter((_, i) => cast[i].z <= z && cast[i].z > z - 120);
-    if (!near.length) continue;
-    const caster = mesh(scene, mergeAll(near), dark);
-    caster.castShadow = true;
-    caster.layers.set(LAYER.trees);
-  }
-  shadows.forEach((shade) => shade.dispose());
-
-  // ---------------------------------------------------------------- grass, in a field that travels with the eye
-  const field = (count: number, reach: number, tall: number, inner: number, seed: number) => {
-    const draw = randomSource(seed);
-    const at: number[] = [],
-      sort: number[] = [];
-    for (let i = 0; i < count; i++) {
-      at.push(draw() * reach * 2, draw() * reach * 2, tall * (0.7 + 0.6 * draw()), draw());
-      sort.push(Math.floor(draw() * 4));
-    }
-    const material = site.sited(leafy(new THREE.MeshStandardMaterial({ roughness: 1 })), {
-      key: "grass" + reach,
-      cars: false,
-      uniforms: { plants: { value: maps.grass }, plan: { value: map } },
-      vertexHead: "uniform float clock; uniform sampler2D plan; uniform sampler2D noiseMap; varying float vTone;\n" + HEIGHT + ON_PLAN + FACE,
-      facing: "objectNormal=vec3(0.,1.,0.);",
-      place: `
-        const float REACH=${reach.toFixed(1)};
-        vec2 p=cameraPosition.xz+mod(spot.xy-cameraPosition.xz,2.*REACH)-REACH;
-        p=cameraPosition.xz+mod(p-cameraPosition.xz+REACH,2.*REACH)-REACH;
-        float gone=length(p-cameraPosition.xz)/REACH;
-        vec4 broad=textureLod(noiseMap,p*.0085,0.), mid=textureLod(noiseMap,p*.063,0.);
-        vec2 grown=growth(plan,p);
-        float tall=grown.x*(1.-smoothstep(.2,.7,grown.y));
-        tall*=smoothstep(.02,.40,mid.r+broad.g*.3)*(.65+.7*mid.g);
-        float size=spot.z*tall*(1.-smoothstep(.72,1.,gone))*${inner ? `smoothstep(${(inner * 0.6).toFixed(2)},${inner.toFixed(2)},gone)` : "1."};
-        if(size<.05||tall<.1) size=0.;
-        vec3 foot=vec3(p.x,landAt(p),p.y);
-        picture(foot);
-        vec2 away=normalize(p-cameraPosition.xz);
-        // Gusts roll over the field.
-        float gust=textureLod(noiseMap,p*.012+vec2(clock*.045,clock*.03),0.).r;
-        float bend=(.10+.55*smoothstep(.35,.75,gust)+.08*sin(clock*5.+spot.w*50.))*uv.y*uv.y;
-        // Seen from above the cards lie down a little, or they would show their edges.
-        float down=clamp((cameraPosition.y-foot.y)/(length(p-cameraPosition.xz)+.3),0.,1.2);
-        transformed=foot+vec3(-away.y,0.,away.x)*(position.x+(spot.w<.5?1.:-1.)*0.)*size*1.25+vec3(bend*.5,0.,bend*.3)*size+vec3(0.,position.y*size-.012,0.)+vec3(away.x,0.,away.y)*position.y*size*down*.55;
-        vTone=mid.g*.55+spot.w*.45;`,
-      head: "varying float vTone;\n" + MIX(4, 4),
-      color: "vec4 leaf=plant(); diffuseColor=vec4(leaf.rgb,smoothstep(.10,.55,leaf.a));",
-      light: outOfLight,
-      out: "outgoingLight=diffuseColor.rgb*2.*leafLight*leafShade*mix(vec3(.72,.82,.62),vec3(1.22,1.06,.84),vTone)*mix(.55,1.05,vCard.y);",
-    });
-    const grass = mesh(scene, instanced(at, sort), material);
-    grass.frustumCulled = false;
-    grass.receiveShadow = true;
-    return grass;
+  const lie: Lie = {
+    head: "uniform sampler2D plan;\n" + HEIGHT + ON_PLAN + "vec2 grownAt(vec2 p){ return growth(plan,p); }\n",
+    uniforms: { plan: { value: map } },
   };
-  const fields = [field(20000, 24, 0.62, 0, 91), field(60000, 95, 1.1, 0.16, 92)];
+  grove(scene, site, lie, maps.plants, spots, kinds, cast);
+  const fields = [meadow(scene, site, lie, maps.grass, 20000, 24, 0.62, 0, 91), meadow(scene, site, lie, maps.grass, 60000, 95, 1.1, 0.16, 92)];
   return { map, fields };
-}
-
-function mergeAll(shapes: THREE.BufferGeometry[]) {
-  const merged = new THREE.BufferGeometry();
-  for (const [name, size] of [["position", 3], ["normal", 3], ["uv", 2]] as const) merged.setAttribute(name, new THREE.Float32BufferAttribute(shapes.flatMap((s) => Array.from(s.attributes[name].array)), size));
-  merged.setIndex(shapes.flatMap((s, n) => Array.from(s.index!.array, (i) => i + n * 4)));
-  return merged;
 }

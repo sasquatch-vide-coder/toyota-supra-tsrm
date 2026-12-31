@@ -114,8 +114,8 @@ export function decal(
 
 // Static parts share one draw per material, even for the railings and wheel hardware.
 // Only call on groups of directly attached, independently constructed meshes.
-// With `stretch` they are merged by that many metres along the strip, so that what is out of sight is skipped.
-export function batch(group: THREE.Group, stretch = Infinity) {
+// With `stretch` they are merged by that many metres along the strip, or `both` ways, so that what is out of sight is skipped.
+export function batch(group: THREE.Group, stretch = Infinity, both = false) {
   const parts = new Map<string, { material: THREE.Material; shapes: THREE.BufferGeometry[] }>();
   for (const part of [...group.children]) {
     if (!(part instanceof THREE.Mesh)) continue;
@@ -123,7 +123,8 @@ export function batch(group: THREE.Group, stretch = Infinity) {
     const geometry = part.geometry.index ? part.geometry.toNonIndexed() : part.geometry;
     geometry.applyMatrix4(part.matrix);
     geometry.computeBoundingSphere();
-    const key = part.material.uuid + (stretch < Infinity ? Math.floor(geometry.boundingSphere!.center.z / stretch) : "");
+    const { x, z } = geometry.boundingSphere!.center;
+    const key = part.material.uuid + (stretch < Infinity ? Math.floor(z / stretch) + (both ? "/" + Math.floor(x / stretch) : "") : "");
     if (!parts.has(key)) parts.set(key, { material: part.material, shapes: [] });
     parts.get(key)!.shapes.push(geometry);
     part.geometry.dispose();

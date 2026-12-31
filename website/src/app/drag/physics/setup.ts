@@ -5,6 +5,24 @@ const G = 9.81;
 const FRONT = 0.53; // share of the weight on the front wheels
 const HEIGHT = 0.5; // of the center of mass, m
 
+// What each car's own tires hold in a corner and under braking, times their load. Magazines of the day measured
+// about 0.80, 0.86 and 0.95 g on the skidpad, and stops from 70 mph in 190, 172 and 151 ft.
+const CORNERING = { mk2: [0.9, 0.92], mk3: [0.97, 0.99], mk4: [1.06, 1.12] };
+
+/** The same car set up for a circuit: brakes as they are, and the same tires all round. */
+export function circuitOf(car: Car): Setup {
+  const setup = setupOf(car);
+  const { mass, radius } = setup;
+  const { tires = 0, suspension = 0 } = car.kit ?? {};
+  const sticky = [1, 1.11, 1.22][tires] * (suspension ? 1.03 : 1);
+  const [across, along] = CORNERING[car.id].map((grip) => grip * sticky);
+  const rubber = { grip: along, side: across / along, slip: [0.1, [0.14, 0.12, 0.11][tires]] as [number, number], warmth: [0.05, 0.08, 0.1][tires] };
+  const press = 1.3 * along * G * mass * radius;
+  // The MK4 left the factory on wider tires at the back.
+  const rear = { ...rubber, grip: rubber.grip * (car.id === "mk4" ? 1.05 : 1.035), slip: [0.1, rubber.slip[1] * 0.94] as [number, number] };
+  return { ...setup, tires: [rubber, rear], brakes: [press * 0.36, press * 0.14], stopping: 1 };
+}
+
 /** How a Supra with these parts on it rides, grips and pulls. */
 export function setupOf(car: Car): Setup {
   const { drive, axles, hub, kit = {} } = car;

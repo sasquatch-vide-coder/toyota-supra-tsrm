@@ -106,8 +106,7 @@ const vertexHead = `
 attribute vec4 color;
 varying vec4 vBaked;
 varying vec3 vPart, vPartNormal, vCar;
-uniform float carX, carZ;
-uniform vec2 carTurn;
+uniform mat4 carAt;
 #ifdef PRINT
   uniform vec4 crop;
   varying vec2 vPrint;
@@ -120,8 +119,7 @@ void main() {
   vPart = position * length(modelMatrix[0].xyz);
   vPartNormal = normal;
   // Along the car's own axes, whichever way it is headed.
-  vCar = (modelMatrix * vec4(position, 1.)).xyz - vec3(carX, 0., carZ);
-  vCar.xz = vec2(carTurn.x * vCar.x - carTurn.y * vCar.z, carTurn.y * vCar.x + carTurn.x * vCar.z);
+  vCar = (carAt * (modelMatrix * vec4(position, 1.))).xyz;
   #ifdef PRINT
     vPrint = crop.xy + uv * crop.zw;
   #endif
@@ -146,10 +144,10 @@ uniform vec4 shadeArea;
   uniform mat4 behind;
   uniform vec3 aim[2];
 #endif
-uniform float seated, carX, carZ, aligned;
-uniform vec2 carTurn;
-vec3 toCar(vec3 v) { return vec3(carTurn.x * v.x - carTurn.y * v.z, v.y, carTurn.y * v.x + carTurn.x * v.z); }
-vec3 toWorld(vec3 v) { return vec3(carTurn.x * v.x + carTurn.y * v.z, v.y, carTurn.x * v.z - carTurn.y * v.x); }
+uniform float seated, aligned, skyShare;
+uniform mat4 carAt; // from the world to the car
+vec3 toCar(vec3 v) { return mat3(carAt) * v; }
+vec3 toWorld(vec3 v) { return v * mat3(carAt); }
 vec3 partGrain(float scale, float lod) {
   vec3 p = vPart * scale, w = abs(normalize(vPartNormal));
   w *= w * w; w /= w.x + w.y + w.z;
@@ -182,9 +180,10 @@ vec3 surroundings(vec3 viewDir, vec3 n, float rough, vec3 near, float open) {
   r = transformDirectionByInverseViewMatrix(r, viewMatrix);
   vec3 dir = r;
   vec3 dim = vec3(1.);
-  if (r.y < -.002) {
-    float reach = max(0., vCar.y) / -r.y;
-    vec3 hit = vCar + toCar(r) * reach;
+  vec3 own = toCar(r);
+  if (own.y < -.002) {
+    float reach = max(0., vCar.y) / -own.y;
+    vec3 hit = vCar + own * reach;
     dir = normalize(toWorld(hit) - probe);
     vec2 at = (hit.xz - shadeArea.xy) * shadeArea.zw;
     if (all(greaterThan(at, vec2(0.))) && all(lessThan(at, vec2(1.)))) {
@@ -280,7 +279,7 @@ float open = vBaked.a;
     // Turning parts carry only their own creases; the arch and road follow from position.
     vec3 up = transformNormalByInverseViewMatrix(geometryNormal, viewMatrix);
     float inside = smoothstep(.36, .66, vCar.y);
-    float room = mix(1. - .85 * inside, 1. - .2 * inside, abs(up.x));
+    float room = mix(1. - .85 * inside, 1. - .2 * inside, abs(toCar(up).x));
     vec3 sky = getIBLIrradiance(geometryNormal) * RECIPROCAL_PI + .1;
     open *= room * mix(.72, 1., smoothstep(0., .45, vCar.y));
     traced = sky * open;
@@ -298,6 +297,19 @@ float open = vBaked.a;
   traced *= mix(1., 3.4, seated);
   traced = mix(traced, vec3(dot(traced, vec3(.3, .55, .15))) * vec3(1.03, 1., .95), .45 * seated);
 #endif
+#ifdef ROAMING
+  #ifndef CABIN
+  {
+    // Traced for a car that faces the sunset. Headed elsewhere, other sides of it look at the bright of the sky.
+    vec3 way = toCar(transformDirectionByInverseViewMatrix(geometryNormal, viewMatrix));
+    vec3 here = getIBLIrradiance(geometryNormal), there = getIBLIrradiance((viewMatrix * vec4(way, 0.)).xyz);
+    traced *= clamp((here + .05) / (there + .05), .4, 2.5);
+  }
+  #endif
+  // What stands beside a circuit takes some of the sky, and now and then the sun.
+  traced *= skyShare;
+  open *= mix(1., skyShare, .6);
+#endif
 IncidentLight directLight;
 directLight.direction = directionalLights[SUN].direction;
 directLight.color = sunColor;
@@ -307,6 +319,9 @@ directLight.visible = true;
 #endif
 #ifdef USE_SHADOWMAP
   directLight.color *= getShadow(directionalShadowMap[SUN], directionalLightShadows[SUN].shadowMapSize, directionalLightShadows[SUN].shadowIntensity, directionalLightShadows[SUN].shadowBias, directionalLightShadows[SUN].shadowRadius, vDirectionalShadowCoord[SUN]);
+  #ifdef ROAMING
+    directLight.color *= getShadow(directionalShadowMap[0], directionalLightShadows[0].shadowMapSize, 1., directionalLightShadows[0].shadowBias, directionalLightShadows[0].shadowRadius, vDirectionalShadowCoord[0]);
+  #endif
 #endif
 RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
 vec3 irradiance = traced * PI;
@@ -314,6 +329,11 @@ vec3 radiance = surroundings(geometryViewDir, geometryNormal, material.roughness
 vec3 clearcoatRadiance = vec3(0.);
 #ifdef USE_CLEARCOAT
   clearcoatRadiance = surroundings(geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness, traced, open);
+#endif
+#if defined(TWILL) && defined(OUTDOORS)
+  // A whole evening sky in its lacquer would make black cloth look painted blue.
+  radiance = vec3(dot(radiance, vec3(.3, .59, .11))) * .45;
+  clearcoatRadiance = mix(clearcoatRadiance, vec3(dot(clearcoatRadiance, vec3(.3, .59, .11))), .75) * .6;
 #endif
 `;
 
@@ -392,7 +412,7 @@ const output = `
 #endif
 #ifdef SIDE_MIRROR
   if (seated > .9) {
-    vec3 sight = normalize(vCar - toCar(cameraPosition - vec3(carX, 0., carZ)));
+    vec3 sight = normalize(vCar - (carAt * vec4(cameraPosition, 1.)).xyz);
     vec3 r = reflect(sight, vCar.x < 0. ? aim[0] : aim[1]);
     if (vCar.x > 0.) r.x = -r.x;
     vec4 at = behind * vec4(toWorld(r), 0.);
@@ -409,7 +429,7 @@ export type Uniforms = Record<string, THREE.IUniform>;
 const SHEET = 2048; // pixels along the side of a car's printed sheet
 
 /** Builds a finish by its name in the model, in the car's own colours. `sun` is the light that carries the car's shadow. */
-export function finishFor(name: string, car: Car, shared: Uniforms, node: string, sun = 1) {
+export function finishFor(name: string, car: Car, shared: Uniforms, node: string, sun = 1, roaming = false) {
   const f: Finish = { ...FINISHES[name], ...car.finishes?.[name] };
   const material = new THREE.MeshPhysicalMaterial({
     name,
@@ -428,6 +448,8 @@ export function finishFor(name: string, car: Car, shared: Uniforms, node: string
   }
   const defines = material.defines as Record<string, string>;
   defines.SUN = String(sun);
+  if (roaming) defines.ROAMING = "";
+  if ("skyShare" in shared) defines.OUTDOORS = ""; // the car that is driven
   for (const use of f.uses ?? []) {
     const [key, value] = use.split(" ");
     defines[key] = value ?? "";
@@ -448,8 +470,8 @@ export function finishFor(name: string, car: Car, shared: Uniforms, node: string
     });
   }
   const [x, y, w, h] = car.prints[name] ?? [0, 0, SHEET, SHEET];
-  // A car that never turns, as in the garage, need not say so.
-  const own: Uniforms = { carTurn: { value: new THREE.Vector2(1, 0) }, aligned: { value: 1 }, crop: { value: new THREE.Vector4(x, y, w, h).divideScalar(SHEET) } };
+  // A car that never moves, as in the garage, need not say so.
+  const own: Uniforms = { carAt: { value: new THREE.Matrix4() }, aligned: { value: 1 }, skyShare: { value: 1 }, crop: { value: new THREE.Vector4(x, y, w, h).divideScalar(SHEET) } };
   if (name === "mirror") own.print = shared.sideView;
   else if (name === "rearview") own.print = shared.rearView;
   else own.print = shared.sheet;

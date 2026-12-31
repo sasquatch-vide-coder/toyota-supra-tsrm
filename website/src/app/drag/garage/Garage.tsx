@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Armchair, Car as CarIcon, ChevronsRight, Lightbulb, Luggage, Mouse, Power, Volume2, VolumeX, Wallet, Wrench, X, Zap } from "lucide-react";
 import { engineSound } from "../audio";
+import { Fps } from "../Fps";
 import { CARS, type CarId } from "../cars";
 import { controller, highlight, type PadButton } from "../gamepad";
 import { balance, dollars } from "../purse";
@@ -283,6 +284,7 @@ export default function Garage() {
             : view !== "cabin" && panelIds(shown).map((id) => dot(id, shown.panels[id]!.name, open[id], () => toggle.current(id)))}
         </div>
       )}
+      <Fps />
       <header className={shared.header}>
         <div className={shared.brand}>
           <Link href="/" aria-label="Back to TSRM" className="logo">
@@ -447,6 +449,9 @@ export default function Garage() {
             <Link href="/drag" className={`${shared.action} ${styles.race}`} onClick={() => keep(CAR_KEY, car.id)}>
               Race it
               <ChevronsRight size={24} />
+            </Link>
+            <Link href="/drag/laguna-seca" className={styles.all} onClick={() => keep(CAR_KEY, car.id)} prefetch={false}>
+              Drive Laguna Seca
             </Link>
           </div>
         </div>

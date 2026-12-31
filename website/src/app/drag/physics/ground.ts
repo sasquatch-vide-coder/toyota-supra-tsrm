@@ -5,6 +5,7 @@ export type Surface = {
   grip: number; // times what the tires hold on a prepared strip
   drag: number; // times their rolling resistance
   wet?: boolean;
+  feel?: "curb" | "loose"; // what it sounds and shakes like
 };
 export type Spot = { height: number; normal: [x: number, y: number, z: number]; surface: Surface };
 /** Fills in what is under a point. Hills and banked corners need nothing more than this. */

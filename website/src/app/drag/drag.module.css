@@ -65,6 +65,19 @@
   justify-content: space-between;
   z-index: 2;
 }
+.fps {
+  position: absolute;
+  top: 8px;
+  left: 12px;
+  z-index: 2;
+  color: #ffffffd9;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 3px #000c;
+  pointer-events: none;
+}
 .brand {
   gap: 22px;
   text-shadow: 0 2px 8px #0006;
@@ -748,7 +761,27 @@
     margin-top: 14px;
   }
 }
-@media (max-width: 990px) {
+/* The clock stands in the middle: next to it there is only room for the links' names on a wide screen. */
+@media (max-width: 1560px) {
+  .tools a span {
+    display: none;
+  }
+}
+@media (max-width: 1200px) {
+  .tools span,
+  .tools kbd {
+    display: none;
+  }
+}
+@media (max-width: 1060px) {
+  .tools {
+    gap: 5px;
+  }
+  .tools button,
+  .tools a {
+    min-width: 40px;
+    padding: 0 10px;
+  }
   .brand {
     gap: 12px;
   }
@@ -764,10 +797,6 @@
   .brand div span {
     font-size: 9px;
     letter-spacing: 0.075em;
-  }
-  .tools span,
-  .tools kbd {
-    display: none;
   }
   .telemetry {
     gap: 12px;

@@ -7,7 +7,10 @@ import { SUN } from "./light";
 
 /** A car, as a box that moves along with the camera or past it. */
 export type Mover = { now: THREE.Matrix4; before: THREE.Matrix4 };
-export type Scenery = { sky: THREE.Texture; movers: Mover[]; seconds: number; haze?: number };
+export type Scenery = { sky: THREE.Texture; movers: Mover[]; seconds: number; air?: THREE.Scene; haze?: number };
+
+/** Pixels to draw for each of the page's, on a canvas of this size: as many as the screen has, up to 2560 x 1440. */
+export const density = (w: number, h: number) => Math.min(window.devicePixelRatio, 1.85, Math.sqrt((2560 * 1440) / (w * h)));
 
 const BOX = "vec3(1.02,1.5,2.45)"; // half a car, with room for its wheels and mirrors
 const FULL = "varying vec2 vUv; void main(){vUv=uv; gl_Position=vec4(position.xy,0.,1.);}";
@@ -17,6 +20,10 @@ const DEPTH = `
   vec3 placeAt(vec2 uv,float z){ return vec3((uv*2.-1.)*lens*z,-z); }
   float grainAt(vec2 p){ return fract(52.9829*fract(dot(p,vec2(.06711,.00584)))); }
 `;
+
+// A pass of half the size looks right between four pixels of the full picture. Which one it would get there is
+// a matter of rounding, and changes from row to row: it has to choose one, and keep to that one's middle.
+const CENTER = "(floor(vUv/pixel+.25)+.5)*pixel";
 
 export function optics(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, outdoors = false) {
   const hdr = renderer.extensions.has("EXT_color_buffer_float");
@@ -56,18 +63,19 @@ export function optics(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveC
     { ...eye },
     `${DEPTH}
     void main(){
-      float z=distanceAt(vUv);
+      vec2 here=${CENTER};
+      float z=distanceAt(here);
       if(z>120.){ gl_FragColor=vec4(1.,z,0.,1.); return; }
-      vec3 p=placeAt(vUv,z);
+      vec3 p=placeAt(here,z);
       vec2 dx=vec2(pixel.x,0.), dy=vec2(0.,pixel.y);
-      vec3 r=placeAt(vUv+dx,distanceAt(vUv+dx))-p, l=p-placeAt(vUv-dx,distanceAt(vUv-dx));
-      vec3 t=placeAt(vUv+dy,distanceAt(vUv+dy))-p, b=p-placeAt(vUv-dy,distanceAt(vUv-dy));
+      vec3 r=placeAt(here+dx,distanceAt(here+dx))-p, l=p-placeAt(here-dx,distanceAt(here-dx));
+      vec3 t=placeAt(here+dy,distanceAt(here+dy))-p, b=p-placeAt(here-dy,distanceAt(here-dy));
       vec3 n=normalize(cross(abs(r.z)<abs(l.z)?r:l,abs(t.z)<abs(b.z)?t:b));
       float reach=.34+z*.012, wide=min(reach/(z*lens.y*2.),.07);
       float spin=grainAt(gl_FragCoord.xy)*6.2832, sum=0.;
       for(int i=0;i<12;i++){
         float s=(float(i)+.5)/12., a=spin+float(i)*2.39996;
-        vec2 at=vUv+vec2(cos(a)*lens.y/lens.x,sin(a))*wide*s;
+        vec2 at=(floor((here+vec2(cos(a)*lens.y/lens.x,sin(a))*wide*s)/pixel)+.5)*pixel;
         vec3 v=placeAt(at,distanceAt(at))-p;
         float d=dot(v,v);
         sum+=max(0.,dot(v,n)-.004-z*.0011)/(d+.0025+z*z*.000004)*reach*max(0.,1.-d/(reach*reach));
@@ -94,10 +102,11 @@ export function optics(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveC
     `${DEPTH}
     uniform sampler2D frame; uniform samplerCube sky; uniform mat4 toWorld; uniform vec3 up; uniform bool plain;
     void main(){
-      float gloss=1.-texture2D(frame,vUv).a, z=distanceAt(vUv);
+      vec2 here=${CENTER};
+      float gloss=1.-texture2D(frame,vUv).a, z=distanceAt(here);
       gl_FragColor=vec4(0.);
       if(gloss<.012||z>260.) return;
-      vec3 p=placeAt(vUv,z), d=reflect(normalize(p),up);
+      vec3 p=placeAt(here,z), d=reflect(normalize(p),up);
       float grain=grainAt(gl_FragCoord.xy);
       // A rough road smears its mirror image up and down.
       float still=smoothstep(.30,.60,gloss);
@@ -222,7 +231,7 @@ export function optics(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveC
         vec4 clip=past*was;
         vec2 blur=(vUv-(clip.xy/clip.w*.5+.5))*shutter;
         float long_=length(blur/pixel);
-        blur*=min(1.,46./max(long_,.001));
+        blur*=min(1.,23./max(long_,.001));
         color=texture2D(frame,vUv).rgb;
         if(long_>.9&&clip.w>0.){
           float all=1.;
@@ -307,6 +316,8 @@ export function optics(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveC
   };
 
   return {
+    /** For what is laid over the picture afterwards and has to know how far away things are. */
+    eye,
     /** Leaves out what costs the most, for a graphics card that cannot keep up. */
     simplify(on: boolean) {
       reflect.uniforms.plain.value = simple = on;
@@ -346,6 +357,12 @@ export function optics(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveC
         run(smear, mirrorSoft);
       }
       run(join, lit);
+      if (view?.air) {
+        renderer.autoClear = false;
+        renderer.setRenderTarget(lit);
+        renderer.render(view.air, camera);
+        renderer.autoClear = auto;
+      }
       glows.forEach((it, i) => {
         const from = i ? glows[i - 1] : lit;
         halve.uniforms.frame.value = from.texture;
@@ -375,7 +392,7 @@ export function optics(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveC
           else blank(rays, 0);
           run(soften, raysSoft);
         }
-        if (started && view.seconds > 0.002) shutter.value = Math.min(1.6, 0.0095 / view.seconds);
+        if (started && view.seconds > 0.002) shutter.value = Math.min(0.8, 0.00475 / view.seconds);
         view.movers.forEach(({ now, before }, i) => {
           boxes.value[i].copy(now).invert();
           moved.value[i].multiplyMatrices(before, boxes.value[i]);

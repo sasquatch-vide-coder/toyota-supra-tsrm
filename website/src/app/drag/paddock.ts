@@ -5,8 +5,11 @@ import type { Site } from "./light";
 import { STRIPES, type Seat } from "./raceway";
 import type { Stuff } from "./stuff";
 
-/** Where the teams camp between the road back and the lanes: vans, trailers, tents, tires and those who belong to them. */
-export function paddock(group: THREE.Group, site: Site, stuff: Stuff) {
+/**
+ * What race teams bring along, to be put down anywhere: vans, trailers, tents, tires, cones, and those who belong to
+ * them. `level` is the height of the ground at a place, and `motto` what the trailers say.
+ */
+export function outfit(group: THREE.Group, site: Site, stuff: Stuff, level = (_x: number, _z: number) => 0, motto = "DRAG RACING") {
   const people: Seat[] = [];
   let state = 311;
   const random = () => (state = (state * 16807) % 2147483647) / 2147483647;
@@ -23,11 +26,12 @@ export function paddock(group: THREE.Group, site: Site, stuff: Stuff) {
     lampGlow = stuff.glow(6.5, 5.6, 4.2),
     tail = stuff.glow(1.1, 0.05, 0.03);
 
+  const liveries = new Map<string, THREE.Material>();
   /** Builds something round its own middle and then sets it down, turned. */
   const put = (x: number, z: number, turn: number, build: (to: THREE.Group) => void) => {
     const kit = new THREE.Group();
     build(kit);
-    const matrix = new THREE.Matrix4().makeRotationY(turn).setPosition(x, 0, z);
+    const matrix = new THREE.Matrix4().makeRotationY(turn).setPosition(x, level(x, z), z);
     for (const part of [...kit.children]) {
       part.applyMatrix4(matrix);
       group.add(part);
@@ -40,10 +44,13 @@ export function paddock(group: THREE.Group, site: Site, stuff: Stuff) {
   };
   /** A shape seen from the side, drawn out across. */
   const slice = (to: THREE.Group, material: THREE.Material, line: [number, number][], from: number, to_: number, bevel = 0.05) => {
-    const shape = new THREE.ExtrudeGeometry(new THREE.Shape(line.map(([z, y]) => new THREE.Vector2(z, y))), { depth: to_ - from - bevel * 2, bevelEnabled: bevel > 0, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 3 });
+    const shape = new THREE.ExtrudeGeometry(new THREE.Shape(line.map(([z, y]) => new THREE.Vector2(z, y))), { depth: to_ - from - bevel * 2, bevelEnabled: bevel > 0, bevelSize: bevel, bevelOffset: -bevel, bevelThickness: bevel, bevelSegments: 3 });
     // The drawing's z runs along the car, its depth across.
     shape.applyMatrix4(new THREE.Matrix4().set(0, 0, 1, from + bevel, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1));
-    shape.index?.array.reverse();
+    // That mirrors it, so every face has to be wound the other way round.
+    for (const { array, itemSize } of Object.values(shape.attributes))
+      for (let i = 0; i < array.length; i += itemSize * 3)
+        for (let k = 0; k < itemSize; k++) [array[i + itemSize + k], array[i + itemSize * 2 + k]] = [array[i + itemSize * 2 + k], array[i + itemSize + k]];
     return mesh(to, shape, material);
   };
 
@@ -75,7 +82,8 @@ export function paddock(group: THREE.Group, site: Site, stuff: Stuff) {
 
   const trailer = (x: number, z: number, turn: number, name: string, color: string, open: boolean) =>
     put(x, z, turn, (to) => {
-      const side = stuff.print(
+      const livery = name + color;
+      const side = liveries.get(livery) ?? stuff.print(
         paint(1024, 384, (c) => {
           c.fillStyle = color;
           c.fillRect(0, 0, 1024, 384);
@@ -89,10 +97,11 @@ export function paddock(group: THREE.Group, site: Site, stuff: Stuff) {
           c.font = "italic 900 120px Arial";
           c.fillText(name, 46, 190, 440);
           c.font = "bold 44px Arial";
-          c.fillText("DRAG RACING", 52, 256, 380);
+          c.fillText(motto, 52, 256, 380);
         }),
         0.35,
       );
+      liveries.set(livery, side);
       const skin = stuff.painted(color, 0.36, 0.1, 0.4);
       const [w, h, l] = [2.45, 2.35, 7.6];
       for (const s of [-1, 1]) {
@@ -122,7 +131,7 @@ export function paddock(group: THREE.Group, site: Site, stuff: Stuff) {
         }
         for (let i = 0; i < 3; i++) rod(to, rubber, 0.32, [-0.9 + i * 0.3, 0.9, 3.2], [-0.66 + i * 0.3, 0.9, 3.2], 20);
         const spot = new THREE.Vector3(0, 0, -l / 2 - 0.6).applyAxisAngle(new THREE.Vector3(0, 1, 0), turn);
-        site.lamp(x + spot.x, 1.6, z + spot.z, 0xffe0b4, 1.5, 1.3);
+        site.lamp(x + spot.x, level(x, z) + 1.6, z + spot.z, 0xffe0b4, 1.5, 1.3);
       } else {
         box(to, skin, 0, 0.55 + h / 2, -l / 2, w, h, 0.06);
         box(to, alloy, 0, 0.55 + h / 2, -l / 2 - 0.04, 0.05, h * 0.94, 0.04);
@@ -131,15 +140,17 @@ export function paddock(group: THREE.Group, site: Site, stuff: Stuff) {
     });
 
   const tires = (x: number, z: number, many: number, painted = false, r = 0.33) => {
+    const foot = level(x, z);
     for (let i = 0; i < many; i++) {
-      const ring = mesh(group, new THREE.TorusGeometry(r * 0.72, r * 0.3, 10, 26), painted ? (i % 2 ? white : red) : rubber, x + (random() - 0.5) * 0.04, 0.105 + i * 0.2, z + (random() - 0.5) * 0.04);
+      const ring = mesh(group, new THREE.TorusGeometry(r * 0.72, r * 0.3, 10, 26), painted ? (i % 2 ? white : red) : rubber, x + (random() - 0.5) * 0.04, foot + 0.105 + i * 0.2, z + (random() - 0.5) * 0.04);
       ring.rotation.x = PI / 2;
     }
   };
   const cone = (x: number, z: number) => {
-    box(group, orange, x, 0.02, z, 0.36, 0.04, 0.36);
-    mesh(group, new THREE.CylinderGeometry(0.03, 0.13, 0.62, 18), orange, x, 0.35, z);
-    mesh(group, new THREE.CylinderGeometry(0.062, 0.088, 0.16, 18), white, x, 0.41, z);
+    const foot = level(x, z);
+    box(group, orange, x, foot + 0.02, z, 0.36, 0.04, 0.36);
+    mesh(group, new THREE.CylinderGeometry(0.03, 0.13, 0.62, 18), orange, x, foot + 0.35, z);
+    mesh(group, new THREE.CylinderGeometry(0.062, 0.088, 0.16, 18), white, x, foot + 0.41, z);
   };
   const tent = (x: number, z: number, turn: number, color: number, second: number, size = 3) =>
     put(x, z, turn, (to) => {
@@ -181,10 +192,16 @@ export function paddock(group: THREE.Group, site: Site, stuff: Stuff) {
       const a = random() * 2 * PI,
         r = wide * (0.55 + 0.45 * random());
       const [px, pz] = [x + Math.cos(a) * r, z + Math.sin(a) * r];
-      people.push({ at: [px, 0, pz], turn: Math.atan2(x - px, z - pz) + (random() - 0.5) * 1.1, sits: false });
+      people.push({ at: [px, level(px, pz), pz], turn: Math.atan2(x - px, z - pz) + (random() - 0.5) * 1.1, sits: false });
     }
   };
 
+  return { people, random, put, van, trailer, tires, cone, tent, gather: group_, dark, frame, alloy, chrome, white, red, orange, slab, lampGlow, wheel, slice, glass, tail };
+}
+
+/** Where the teams camp between the road back and the lanes. */
+export function paddock(group: THREE.Group, site: Site, stuff: Stuff) {
+  const { people, random, put, van, trailer, tires, cone, tent, gather, dark, frame, alloy, chrome, white, red, orange, slab, lampGlow, wheel } = outfit(group, site, stuff);
   const TEAMS: [name: string, color: string, tent: number, second: number, van: number][] = [
     ["SUPRA", "#e6e3da", 0xa82119, 0xe8e4d8, 0x8f9498],
     ["2JZ POWER", "#16191e", 0x1d2a44, 0xe9a51c, 0xe4e1d8],
@@ -204,8 +221,8 @@ export function paddock(group: THREE.Group, site: Site, stuff: Stuff) {
       tires(at(out - 5.2), z - 4.4, 4);
       tires(at(out - 4.5), z - 4.2, 3);
       tires(at(out - 4.8), z - 3.6, 2);
-      group_(at(out - 7.6), z - 0.9, 4, 1.5);
-      group_(at(out - 3), z - 3.4, 3, 1.2);
+      gather(at(out - 7.6), z - 0.9, 4, 1.5);
+      gather(at(out - 3), z - 3.4, 3, 1.2);
     });
     // Behind the apron, before the garages.
     for (let i = 0; i < 3; i++) {
@@ -213,7 +230,7 @@ export function paddock(group: THREE.Group, site: Site, stuff: Stuff) {
       const x = at(7 + i * 11.5);
       if (i % 2) van(x, 75.6, side * 1.35 + 0.1 * i, paintwork);
       else tent(x, 74.6, 0.06 * i, roof, second);
-      group_(x + 3.2, 74.4, 3, 1.3);
+      gather(x + 3.2, 74.4, 3, 1.3);
       tires(x - 3, 77.6, 3 + (i % 3));
     }
     // Cones where the wide part begins, and tires at the ends of the walls.

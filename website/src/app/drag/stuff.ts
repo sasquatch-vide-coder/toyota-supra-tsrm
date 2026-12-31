@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { paint } from "./geometry";
 import type { Site } from "./light";
 
 // What the raceway is built of. Nothing here needs unwrapping: grain, dirt and wear are laid out in metres,
@@ -6,15 +7,15 @@ import type { Site } from "./light";
 
 const head = `
 vec3 facing=vec3(0.,1.,0.); float upright=0.;
-vec2 wallAt(){ vec3 a=abs(vSiteNormal); upright=1.-smoothstep(.5,.8,a.y); return a.y>.7?vSite.xz:(a.x>a.z?vSite.zy:vSite.xy); }
-vec3 alongWall(){ vec3 a=abs(vSiteNormal); return a.x>a.z?vec3(0.,0.,1.):vec3(1.,0.,0.); }
+vec2 wallAt(){ vec3 a=abs(vHomeNormal); upright=1.-smoothstep(.5,.8,a.y); return a.y>.7?vHome.xz:(a.x>a.z?vHome.zy:vHome.xy); }
+vec3 alongWall(){ vec3 a=abs(vHomeNormal); return a.x>a.z?vec3(0.,0.,1.):vec3(1.,0.,0.); }
 `;
 const base = `
   vec2 wall=wallAt();
   vec4 big=texture2D(noiseMap,wall*.071), mid=texture2D(noiseMap,wall*.47), tiny=texture2D(noiseMap,wall*4.3);
   float run=texture2D(noiseMap,vec2(wall.x*.9,wall.y*.045)).g*upright;
   float streak=smoothstep(.50,.78,run+big.r*.12);
-  float foot=exp(-max(vSite.y,0.)*2.6)*upright*(.55+.7*mid.r);
+  float foot=exp(-max(vHome.y,0.)*2.6)*upright*(.55+.7*mid.r);
 `;
 
 export type Shade = { color: THREE.ColorRepresentation; rough?: number; metal?: number; worn?: number };
@@ -71,7 +72,7 @@ export function makeStuff(site: Site, wall: THREE.Texture) {
           diffuseColor.rgb*=1.-.26*streak; diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.17,.082,.04),smoothstep(.66,.84,run*.7+mid.g*.35)*.3*upright);
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.13,.10,.075),foot*.6);`,
         rough: "roughnessFactor=clamp(roughnessFactor+(mid.r-.5)*.2+streak*.25,.1,1.);",
-        normal: "normal=normalize(normal+(viewMatrix*vec4(alongWall(),0.)).xyz*cos(rib)*.52*crisp*upright*(1.-smoothstep(.2,.9,abs(bend))));",
+        normal: "normal=normalize(normal+(viewMatrix*vec4(fromHome(alongWall()),0.)).xyz*cos(rib)*.52*crisp*upright*(1.-smoothstep(.2,.9,abs(bend))));",
       }),
     );
 
@@ -88,7 +89,7 @@ export function makeStuff(site: Site, wall: THREE.Texture) {
           diffuseColor.rgb*=grit*(.72+.42*big.r);
           diffuseColor.rgb*=1.-.62*smoothstep(.44,.80,run+mid.r*.12);
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.075,.060,.045),clamp(foot*.95,0.,.8));
-          float wipe=${scuffed.toFixed(2)}*upright*smoothstep(.60,.72,texture2D(noiseMap,vec2(wall.x*.055,wall.y*1.9)).r+.12*mid.g)*smoothstep(.75,.45,abs(vSite.y-.42)*2.);
+          float wipe=${scuffed.toFixed(2)}*upright*smoothstep(.60,.72,texture2D(noiseMap,vec2(wall.x*.055,wall.y*1.9)).r+.12*mid.g)*smoothstep(.75,.45,abs(vHome.y-.42)*2.);
           diffuseColor.rgb*=1.-wipe*.72;`,
         rough: "roughnessFactor=clamp(.93-wipe*.3-.2*(1.-grit)*.4,.4,1.);",
         normal: "normal=bumped(normal,(close_.g*.8+face.g)*.006+(tiny.b-.5)*.0004);",
@@ -102,10 +103,10 @@ export function makeStuff(site: Site, wall: THREE.Texture) {
         key: "plank",
         head: head,
         color: base + `
-          float brush=texture2D(noiseMap,vec2(vSite.x*3.1+vSite.y*2.7,vSite.z*.06)).b;
+          float brush=texture2D(noiseMap,vec2(vHome.x*3.1+vHome.y*2.7,vHome.z*.06)).b;
           diffuseColor.rgb*=.72+.36*brush*.6+.22*big.r; diffuseColor.rgb*=1.-.35*smoothstep(.55,.85,mid.r*.6+big.g*.5);`,
         rough: "roughnessFactor=clamp(.34+brush*.24+mid.r*.16,.2,.9);",
-        normal: "float groove=(vSite.x)*150.; normal=normalize(normal+(viewMatrix*vec4(1.,0.,0.,0.)).xyz*cos(groove)*.16*(1.-smoothstep(.5,1.8,fwidth(groove)))*step(.7,abs(vSiteNormal.y)));",
+        normal: "float groove=(vHome.x)*150.; normal=normalize(normal+(viewMatrix*vec4(fromHome(vec3(1.,0.,0.)),0.)).xyz*cos(groove)*.16*(1.-smoothstep(.5,1.8,fwidth(groove)))*step(.7,abs(vHomeNormal.y)));",
       }),
     );
 
@@ -118,10 +119,10 @@ export function makeStuff(site: Site, wall: THREE.Texture) {
           float luck(vec3 p){ return fract(sin(dot(p,vec3(41.7,289.3,97.1)))*43758.5); }
           // Looks into a room: three walls, a ceiling with strip lights, a desk and whoever is at it.
           vec3 roomBehind(){
-            vec3 away=normalize(vSite-cameraPosition), n=normalize(vSiteNormal);
+            vec3 away=normalize(toHome(vSite-cameraPosition)), n=sign(vHomeNormal)*step(.6,abs(vHomeNormal));
             bool side=abs(n.x)>abs(n.z);
             vec3 d=side?vec3(away.z,away.y,-away.x*sign(n.x)):vec3(away.x,away.y,-away.z*sign(n.z));
-            vec2 at=side?vec2(vSite.z,vSite.y):vec2(vSite.x,vSite.y);
+            vec2 at=side?vec2(vHome.z,vHome.y):vec2(vHome.x,vHome.y);
             const vec3 SIZE=vec3(${wide.toFixed(2)},${high.toFixed(2)},4.2);
             vec2 q=vec2(at.x/SIZE.x,(at.y-${floor.toFixed(2)})/SIZE.y), id=floor(q);
             vec3 p=vec3((q-id)*SIZE.xy,0.);
@@ -181,7 +182,78 @@ export function makeStuff(site: Site, wall: THREE.Texture) {
       });
     });
 
+  /** Tires in stacks, along the z of their own place. Of every `paint[0]` stacks, `paint[1]` are painted. */
+  const stacks = (color: THREE.ColorRepresentation, paint_: [every: number, painted: number]) =>
+    keep(["stacks", color, paint_].join(), () =>
+      site.sited(standard({ color: 0x1b1b1c, rough: 0.86 }), {
+        key: "stacks" + paint_.join(),
+        uniforms: { dye: { value: new THREE.Color(color) } },
+        head: head + "uniform vec3 dye;\n",
+        color: base + `
+          const float R=.64, HIGH=.212;
+          bool above=abs(vHomeNormal.y)>.7;
+          vec2 stackAt=above?vHome.zx/R:vec2(vHome.z/R,vHome.y/HIGH), in_=fract(stackAt)*2.-1.;
+          float plain=smoothstep(.25,.9,fwidth(stackAt.x)), flat_=smoothstep(.25,.9,fwidth(stackAt.y));
+          float which=floor(stackAt.x), dyed=step(mod(which,${paint_[0].toFixed(1)}),${(paint_[1] - 0.5).toFixed(1)});
+          float r=length(in_);
+          float deep=above?smoothstep(.52,.60,r)*(1.-smoothstep(.94,1.02,r)):sqrt(max(0.,1.-in_.x*in_.x*.97))*smoothstep(1.,.62,abs(in_.y));
+          deep=mix(deep,.55,above?plain:min(1.,plain+.35*flat_));
+          vec3 rubber=mix(diffuseColor.rgb*(.8+.6*mid.r),dye*(.55+.55*mid.g)*(1.-.4*streak),dyed*smoothstep(.2,.5,deep)*.92);
+          rubber=mix(rubber,vec3(.16,.125,.09),.22*big.g+foot*.6);
+          diffuseColor.rgb=rubber*mix(.10,1.,deep);`,
+        rough: "roughnessFactor=mix(.95,.72,dyed);",
+        normal: "if(!above){ vec3 way=vec3(sign(vHomeNormal.x)*sqrt(max(.05,1.-in_.x*in_.x)),-in_.y*.55*(1.-flat_),in_.x); normal=normalize((viewMatrix*vec4(fromHome(mix(way,vHomeNormal,plain)),0.)).xyz); }",
+      }),
+    );
+
+  /** Still water, that mirrors what stands behind it. */
+  const water = () =>
+    keep("water", () => {
+      const material = site.sited(standard({ color: 0x1b2016, rough: 0.07 }), {
+        key: "water",
+        lies: "ground",
+        head: "float gloss=0.;\n",
+        color: "vec4 ripple=texture2D(noiseMap,vSite.xz*.043+clock*.006), ripple2=texture2D(noiseMap,vSite.zx*.31-clock*.02); diffuseColor.rgb*=.7+.6*ripple.r;",
+        normal: "normal=normalize(normal+(viewMatrix*vec4((ripple.r-.5)*.05+(ripple2.r-.5)*.035,0.,(ripple.g-.5)*.05+(ripple2.g-.5)*.035,0.)).xyz);",
+        out: "{ float level=saturate(dot(geometryViewDir,(viewMatrix*vec4(0.,1.,0.,0.)).xyz)); gloss=.03+.90*pow(1.-level,4.2); outgoingLight-=reflectedLight.indirectSpecular; }",
+      });
+      const compile = material.onBeforeCompile;
+      material.onBeforeCompile = (shader, renderer) => {
+        compile.call(material, shader, renderer);
+        shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", "#include <opaque_fragment>\ngl_FragColor.a=1.-clamp(gloss,0.,.98);");
+      };
+      return material;
+    });
+
+  /** Woven wire, drawn once at the size of a few links: 2.6 of them to the metre. */
+  const wire = () =>
+    keep("wire", () => {
+      const links = paint(256, 256, (c) => {
+        c.clearRect(0, 0, 256, 256);
+        c.lineWidth = 5;
+        for (const [shade, d] of [["#242526", 2], ["#7d7f81", 0]] as const) {
+          c.strokeStyle = shade;
+          if (!d) c.lineWidth = 3;
+          for (let i = -256; i <= 256; i += 64) {
+            c.beginPath();
+            c.moveTo(i + d, 0);
+            c.lineTo(i + 256 + d, 256);
+            c.moveTo(i + d, 256);
+            c.lineTo(i + 256 + d, 0);
+            c.stroke();
+          }
+        }
+      });
+      links.wrapS = links.wrapT = THREE.RepeatWrapping;
+      // Far off the wires are finer than a pixel and only dim what is behind them.
+      return site.sited(new THREE.MeshStandardMaterial({ map: links, roughness: 0.5, metalness: 0.5, side: THREE.DoubleSide, transparent: true, depthWrite: false }), {
+        key: "wire",
+        cars: false,
+        color: "diffuseColor.a*=mix(.85,.5,smoothstep(.2,1.4,fwidth(vMapUv.x)+fwidth(vMapUv.y)));",
+      });
+    });
+
   const glow = (r: number, g: number, b: number) => new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b) });
-  return { painted, steel, sheeting, concrete, plank, windows, print, cloth, glow };
+  return { painted, steel, sheeting, concrete, plank, windows, print, cloth, stacks, water, wire, glow };
 }
 export type Stuff = ReturnType<typeof makeStuff>;

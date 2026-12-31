@@ -1,0 +1,231 @@
+/* The middle of the picture belongs to the road: everything else keeps to the edges. */
+.shade.shade {
+  background: linear-gradient(180deg, #070911a8 0%, #100f1914 17%, transparent 28%, transparent 74%, #04050b99 100%);
+}
+.time[data-void] span {
+  color: #ff8a7e;
+  text-decoration: line-through;
+  text-decoration-thickness: 2px;
+}
+.lap {
+  position: absolute;
+  top: calc(3.7vh + 46px);
+  left: 50%;
+  display: grid;
+  justify-items: center;
+  gap: 9px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.lap ol {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lap li {
+  min-width: 92px;
+  padding: 5px 10px;
+  border-bottom: 2px solid #ffffff42;
+  border-radius: 5px 5px 0 0;
+  background: #0d1018a8;
+  font-size: 13px;
+  font-weight: 650;
+  text-align: center;
+  white-space: nowrap;
+}
+.lap b {
+  margin-right: 4px;
+  color: #b4b8c2;
+  font-weight: 650;
+}
+.lap li[data-gain="true"] {
+  border-color: #60ffab;
+  color: #8dffc4;
+}
+.lap li[data-gain="false"] {
+  border-color: #ff7a6e;
+  color: #ffb3ab;
+}
+.lap p {
+  margin: 0;
+  padding: 7px 16px;
+  border-radius: 7px;
+  background: #0d1018c4;
+  font-size: 15px;
+  font-weight: 650;
+}
+.lap p[data-gain="true"] {
+  color: #0d1712;
+  background: #60ffab;
+}
+.lap .late {
+  font:
+    italic 800 30px/1 "Barlow Condensed",
+    Impact,
+    sans-serif;
+  color: #ffb3ab;
+}
+.lap .late[data-gain="true"] {
+  color: #8dffc4;
+  background: #0d1018c4;
+}
+.where {
+  position: absolute;
+  bottom: var(--bottom);
+  left: var(--pad);
+  width: clamp(170px, 15vw, 270px);
+  pointer-events: none;
+}
+.where p {
+  height: 24px;
+  margin: 6px 0 0;
+  font-size: 15px;
+  font-weight: 650;
+  text-shadow: 0 1px 6px #000c;
+  white-space: nowrap;
+}
+.where p b {
+  display: inline-block;
+  min-width: 26px;
+  margin-right: 5px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #c8231b;
+  text-align: center;
+  text-shadow: none;
+}
+.map {
+  display: block;
+  width: 100%;
+  max-height: 34vh;
+  overflow: visible;
+  filter: drop-shadow(0 1px 4px #0009);
+}
+.map path {
+  fill: none;
+  stroke-linejoin: round;
+}
+.map .edge {
+  stroke: #0b0e14b8;
+  stroke-width: 34;
+}
+.map .road {
+  stroke: #f2f3f5;
+  stroke-width: 15;
+}
+.map .line {
+  stroke: #ffbd37;
+  stroke-width: 11;
+}
+.map text {
+  fill: #fff;
+  font-size: 48px;
+  font-weight: 750;
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: #0b0e14b8;
+  stroke-width: 10;
+}
+.map circle {
+  fill: #ff3b2d;
+  stroke: #fff;
+  stroke-width: 8;
+}
+.prompt p {
+  margin: 0;
+}
+.prompt .note {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 18px;
+  border-radius: 7px;
+  background: #0d1018c4;
+  font-size: 15px;
+  font-weight: 650;
+}
+.prompt .note[data-urgent="true"] {
+  background: #b3261bf2;
+  font-size: 21px;
+}
+.choices {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  pointer-events: auto;
+}
+.choices button {
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid #ffffff42;
+  border-radius: 7px;
+  background: #0d1018b8;
+  color: #d5d8de;
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.choices button:hover {
+  border-color: #ffffffbc;
+}
+.choices b {
+  margin-left: 4px;
+  color: #ffbd37;
+  font-weight: 750;
+}
+.go {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  font:
+    italic 800 30px/1.1 "Barlow Condensed",
+    Impact,
+    sans-serif;
+  text-transform: uppercase;
+}
+.go kbd {
+  width: 34px;
+  height: 26px;
+  font-size: 14px;
+}
+.pedals {
+  position: absolute;
+  right: calc(var(--pad) + clamp(187px, min(20vw, 32vh), 346px) + 14px);
+  bottom: calc(var(--bottom) + 8px);
+  display: flex;
+  gap: 6px;
+  height: 96px;
+  pointer-events: none;
+}
+.pedals i {
+  align-self: flex-end;
+  width: 9px;
+  background: #60ffab;
+  border-radius: 3px;
+}
+.pedals i:first-child {
+  background: #ff5143;
+}
+[data-cockpit="true"] .pedals {
+  right: calc(var(--pad) + clamp(160px, 14vw, 240px) + 14px);
+}
+[data-cockpit="true"] .prompt.prompt {
+  left: 50%;
+  transform: translateX(-50%);
+}
+.credit {
+  position: absolute;
+  top: calc(3.7vh + 52px);
+  right: var(--pad);
+  color: #ffffffb8;
+  font-size: 11px;
+  text-shadow: 0 1px 4px #000c;
+}
+.credit:hover {
+  color: #fff;
+  text-decoration: underline;
+}

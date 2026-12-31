@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import {
   Camera,
   ChevronsRight,
@@ -11,6 +11,7 @@ import {
   Minimize,
   Mouse,
   RotateCcw,
+  Route,
   Timer,
   Trophy,
   Volume2,
@@ -18,13 +19,15 @@ import {
   Warehouse,
 } from "lucide-react";
 import { engineSound } from "./audio";
+import { Fps } from "./Fps";
+import { Gauge } from "./Gauge";
 import { CARS, type Car, type CarId } from "./cars";
 import { balance, dollars, earn, prize, type Prize } from "./purse";
 import { Driver, RIVALS, type RivalId } from "./rival";
 import { EXITS } from "./course";
 import { collide } from "./physics/contact";
 import { controller, type PadButton } from "./gamepad";
-import { FINISH, IDLE, MPH, Run } from "./simulation";
+import { FINISH, IDLE, Run } from "./simulation";
 import { coat, connect, invitation, myName, nameMe, NAME_LENGTH, Player, report, seat, understood, type Message, type Seat, type State } from "./online";
 import { ROOM } from "./rooms";
 import { classFor, CLASSES, fittedTo, rivalCar, shelf, tuned } from "./upgrades";
@@ -61,89 +64,6 @@ const lastLaunch = (car: Car) => Number(recall(launchKey(car))) || 0;
 function bestOf(car: Car) {
   const value = Number(recall(bestKey(car)));
   return value > 0 && Number.isFinite(value) ? value : 0;
-}
-
-function ticks({ redline, shift }: Car["drive"]) {
-  return Array.from({ length: 81 }, (_, i) => {
-    const label = i % 10 === 0;
-    const angle = -129 + i * 3.225;
-    const color = i * 100 >= redline ? "#fe5042" : i * 100 >= shift ? "#6fe5ae" : "currentColor";
-    return (
-      <g key={i} transform={`rotate(${angle} 130 130)`} fill={color}>
-        <rect
-          x={label ? 128.8 : 129.45}
-          y={17}
-          width={label ? 2.4 : 1.1}
-          height={label ? 13 : i % 5 === 0 ? 9 : 5}
-        />
-        {label && (
-          <text x={130} y={47} fontSize={15} fontWeight={700} transform={`rotate(${-angle} 130 42)`}>
-            {i / 10}
-          </text>
-        )}
-      </g>
-    );
-  });
-}
-
-function Gauge({ rpm, speed, gear, car, mark }: Pick<Run, "rpm" | "speed" | "gear" | "car"> & { mark?: number }) {
-  const { redline, shift } = car.drive;
-  const angle = -129 + (258 * rpm) / 8000;
-  const color = rpm >= redline - 40 ? "#ff5143" : rpm >= shift ? "#60ffab" : "#ffbc39";
-  const scale = useMemo(() => ticks(car.drive), [car]);
-  return (
-    <div className={styles.gauge}>
-      <svg viewBox="0 0 260 249" aria-hidden="true">
-        <defs>
-          <radialGradient id="dial">
-            <stop offset=".44" stopColor="#080a10" stopOpacity=".48" />
-            <stop offset=".9" stopColor="#090b10" stopOpacity=".83" />
-            <stop offset="1" stopColor="#090b10" stopOpacity="0" />
-          </radialGradient>
-        </defs>
-        <circle cx="130" cy="130" r="129" fill="url(#dial)" />
-        <g transform="rotate(141 130 130)" fill="none">
-          <circle
-            cx="130"
-            cy="130"
-            r="120"
-            stroke="#ffffff42"
-            strokeWidth="4"
-            pathLength="360"
-            strokeDasharray="258 360"
-          />
-          <circle
-            cx="130"
-            cy="130"
-            r="120"
-            stroke={color}
-            strokeWidth="5"
-            pathLength="360"
-            strokeDasharray={`${angle + 129} 360`}
-          />
-        </g>
-        {scale}
-        {!!mark && <path transform={`rotate(${-129 + (258 * mark) / 8000} 130 130)`} d="M130 21 L137 6 H123 Z" fill="#fff" />}
-        <path transform={`rotate(${angle} 130 130)`} d="M130 8 L134 58 L126 58 Z" fill={color} />
-        <text x="130" y="86" fill="#d5d8de" fontSize="10" letterSpacing="1.5">
-          RPM × 1000
-        </text>
-        <text x="127" y="151" className={styles.speed} fill="white">
-          {Math.round(speed * MPH)}
-        </text>
-        <text x="130" y="172" fontWeight="700" letterSpacing="2" fontSize="12" fill="white">
-          MPH
-        </text>
-        <path d="M115 187 H158 L146 227 H103Z" fill={color} />
-        <text x="129" y="218" className={styles.gear}>
-          {gear || "R"}
-        </text>
-      </svg>
-      <span className="sr-only">
-        {Math.round(speed * MPH)} mph, gear {gear || "reverse"}, {Math.round(rpm)} rpm
-      </span>
-    </div>
-  );
 }
 
 /** A car's paint, as it looks in the sun, for its marker on the page. */
@@ -844,6 +764,7 @@ export default function DragStrip() {
       />
 
       <div className={styles.shade} />
+      <Fps />
       <header className={styles.header}>
         <div className={styles.brand}>
           <Link href="/" aria-label="Back to TSRM" className="logo">
@@ -862,6 +783,10 @@ export default function DragStrip() {
             <Link href="/drag/garage" title="Explore your car in the garage" aria-label="Garage" prefetch={false}>
               <Warehouse />
               <span>Garage</span>
+            </Link>
+            <Link href="/drag/laguna-seca" title="Drive laps of Laguna Seca" aria-label="Laguna Seca" prefetch={false}>
+              <Route />
+              <span>Laguna Seca</span>
             </Link>
             <button
               title="Change camera (C)"

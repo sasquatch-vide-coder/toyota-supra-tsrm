@@ -44,14 +44,23 @@ type Corner = [x: number, z: number];
 /** The body's corners, seen from above. */
 export function corners(car: Vehicle): Corner[] {
   const [width, front, rear] = car.setup.size;
-  const { x, z, right, back } = car;
+  const { x, z } = car;
+  const [right, back] = ways(car);
   return [[-width / 2, front], [width / 2, front], [width / 2, rear], [-width / 2, rear]].map(([a, b]): Corner => [x + right[0] * a + back[0] * b, z + right[2] * a + back[2] * b]);
+}
+/** Its right and its back on the ground plan. A car on its side still takes up its whole room there. */
+function ways({ up, right, back }: Vehicle) {
+  if (up[1] > 0.9) return [right, back];
+  const size = Math.hypot(back[0], back[2]) || 1;
+  const [x, z] = [back[0] / size, back[2] / size];
+  return [[z, 0, -x], [x, 0, z]];
 }
 
 /** Keeps a car off the walls. Returns how hard it hit, m/s. */
 export function bound(car: Vehicle, walls: readonly Wall[]) {
   let hardest = 0;
-  const { x, z, right, back } = car;
+  const { x, z } = car;
+  const [right, back] = ways(car);
   const [width, front, rear] = car.setup.size;
   const reach = Math.hypot(width / 2, Math.max(-front, rear)) + 0.1;
   let points: Corner[] | undefined;

@@ -1,10 +1,10 @@
 import * as THREE from "three";
-import type { Run } from "./simulation";
+import type { Driven } from "./driven";
 
 const COUNT = 1600; // stretches of rubber, before the oldest is taken up again
 
-/** Black lines where a tire slides over the road. */
-export function makeMarks(scene: THREE.Scene) {
+/** Black lines where a tire slides over the road, and how far above it they are drawn. */
+export function makeMarks(scene: THREE.Scene, lift = 0.006) {
   const places = new Float32Array(COUNT * 12),
     strengths = new Float32Array(COUNT * 4),
     strips = new Float32Array(COUNT * 8); // across the tire from -1 to 1, and how far along in metres
@@ -63,8 +63,8 @@ export function makeMarks(scene: THREE.Scene) {
 
   /** The marks one car leaves. */
   return function trail() {
-    const lines = [0, 1, 2, 3].map(() => ({ edge: undefined as number[] | undefined, x: 0, z: 0, dark: 0, way: 0 }));
-    return (run: Run, shown: { x: number; z: number }) => {
+    const lines = [0, 1, 2, 3].map(() => ({ edge: undefined as number[][] | undefined, x: 0, z: 0, dark: 0, way: 0 }));
+    return (run: Driven, shown: { x: number; z: number }) => {
       let laid = false;
       run.vehicle.wheels.forEach((wheel, i) => {
         const line = lines[i];
@@ -75,10 +75,11 @@ export function makeMarks(scene: THREE.Scene) {
         if (line.edge && gone < 0.12) return;
         // Across the way the tire went, or across the car if it spins in place.
         const [dx, dz] = line.edge ? [(x - line.x) / gone, (z - line.z) / gone] : [-run.vehicle.back[0], -run.vehicle.back[2]];
-        const edge = [x - dz * 0.1, z + dx * 0.1, x + dz * 0.1, z - dx * 0.1];
+        const { height, normal } = wheel.ground;
+        const edge = [-0.1, 0.1].map((out) => [x + dz * out, height - ((normal[0] * dz - normal[2] * dx) * out) / normal[1] + lift, z - dx * out]);
         if (line.edge && gone < 4 && (dark || line.dark)) {
           const at = next * 12;
-          [[line.edge[0], line.edge[1]], [line.edge[2], line.edge[3]], [edge[0], edge[1]], [edge[2], edge[3]]].forEach(([px, pz], n) => places.set([px, 0.006, pz], at + n * 3));
+          [...line.edge, ...edge].forEach((point, n) => places.set(point, at + n * 3));
           strengths.set([line.dark, line.dark, dark, dark], next * 4);
           strips.set([-1, line.way, 1, line.way, -1, line.way + gone, 1, line.way + gone], next * 8);
           position.addUpdateRange(at, 12);

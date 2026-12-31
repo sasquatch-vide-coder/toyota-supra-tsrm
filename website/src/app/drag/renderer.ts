@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { optics } from "./optics";
+import { density, optics } from "./optics";
 import { makePace } from "./pace";
 import type { Car } from "./cars";
 import { loadSupra, makeSupra } from "./supra";
@@ -115,8 +115,10 @@ export async function createRenderer(canvas: HTMLCanvasElement, signal: AbortSig
   type Supra = ReturnType<typeof makeSupra>;
   const models = new Map<string, Promise<Model>>([[first.id, Promise.resolve(parts)]]);
   const garage = { mine: new Map<string, Supra>(), theirs: new Map<string, Supra>() };
-  const smoke = makeSmoke(scene),
-    foeSmoke = makeSmoke(scene),
+  // Smoke has a scene of its own, which is laid over the finished picture of this one.
+  const air = new THREE.Scene();
+  const foeSmoke = makeSmoke(air, camera, image.eye),
+    smoke = makeSmoke(air, camera, image.eye),
     trail = makeMarks(scene);
   let mark = trail(),
     foeMark = trail();
@@ -125,13 +127,14 @@ export async function createRenderer(canvas: HTMLCanvasElement, signal: AbortSig
   foeSupra.repaint(paint);
   scene.add(supra.car, foeSupra.car);
   await prepare();
+  await prepare(air);
   if (signal.aborted) return void renderer.dispose();
   let calls = 0;
 
   /** Has every material made ready at once, which the graphics card's driver works through in parallel. */
-  function prepare() {
+  function prepare(what = scene) {
     renderer.setRenderTarget(evening); // they come out differently for the screen
-    const done = renderer.compileAsync(scene, camera);
+    const done = renderer.compileAsync(what, camera);
     renderer.setRenderTarget(null);
     return done;
   }
@@ -143,6 +146,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, signal: AbortSig
       made.car.traverse((item) => item.layers.enable(LAYER.cars));
       garage[lane].set(car.id, made);
     }
+    made.wear(car.kit);
     return made;
   }
   /** Moves the shadows of stands, poles and trees along, in whole steps so that their edges stay put. */
@@ -210,7 +214,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, signal: AbortSig
     const w = Math.max(1, canvas.clientWidth),
       h = Math.max(1, canvas.clientHeight);
 
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.85, Math.sqrt(2850000 / (w * h))) * LEVELS[pace.level].scale);
+    renderer.setPixelRatio(density(w, h) * LEVELS[pace.level].scale);
     renderer.setSize(w, h, false);
     image.resize();
     image.simplify(LEVELS[pace.level].plain);
@@ -377,7 +381,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, signal: AbortSig
     camera.updateProjectionMatrix();
     movers[0].now.copy(supra.car.matrixWorld);
     movers[1].now.copy(foeSupra.car.matrixWorld);
-    image.render(scene, { sky: evening.texture, movers, seconds });
+    image.render(scene, { sky: evening.texture, movers, seconds, air: smoky ? air : undefined });
   }
   function dispose() {
     image.dispose();
@@ -385,6 +389,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, signal: AbortSig
     const materials = new Set<THREE.Material>();
     const parked = [...garage.mine.values(), ...garage.theirs.values()];
     for (const { car } of parked) scene.add(car);
+    scene.add(...air.children);
     scene.traverse((item) => {
       if (item instanceof THREE.Mesh || item instanceof THREE.Sprite) {
         item.geometry.dispose();

@@ -5,6 +5,7 @@ export type Rubber = {
   grip: number; // most it can hold, times its load
   slip: [along: number, across: number]; // share of the road speed, and tangent of the angle, where that is
   warmth: number; // share of its grip that comes and goes with its temperature
+  side?: number; // share of that hold it has left when it is pushed sideways, 1 unless told
 };
 
 const SHAPE = 1.45; // the lower, the more is left once it slides

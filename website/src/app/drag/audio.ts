@@ -1,4 +1,4 @@
-import type { Run } from "./simulation";
+import type { Driven } from "./driven";
 
 // Five pitch-stabilized loops per bank. Only turbo cars append a valve release.
 // Each loop spans a whole number of firing cycles (three per crank revolution).
@@ -70,7 +70,7 @@ function createEngine(audio: AudioContext, bank: AudioBuffer, id: EngineId, out:
   }
 
   let pulling = false;
-  return (run: Run, muted: boolean) => {
+  return (run: Driven, muted: boolean) => {
     const { car } = run;
     const { turbo = 0, ic = 0, exhaust: pipe = 0 } = run.car.kit ?? {};
     const now = audio.currentTime;
@@ -129,7 +129,7 @@ function createEngine(audio: AudioContext, bank: AudioBuffer, id: EngineId, out:
 
 // One crank revolution gives three firing pulses on a four-stroke inline six.
 // A second, quieter crank-frequency voice adds the low mechanical note.
-export function engineSound() {
+export function engineSound(roaming = false) {
   const audio = new AudioContext();
   const volume = audio.createGain();
   volume.gain.value = 0;
@@ -171,6 +171,27 @@ export function engineSound() {
   tread.Q.value = 9;
   squeal.gain.value = 0;
   air.connect(tread).connect(squeal).connect(audio.destination);
+  // The wind round the car, the ribs of a curb and what is thrown up beside the road.
+  const gust = audio.createBiquadFilter(),
+    wind = audio.createGain(),
+    ribs = audio.createOscillator(),
+    rumble = audio.createGain(),
+    grit = audio.createBiquadFilter(),
+    crunch = audio.createGain();
+  gust.type = "lowpass";
+  grit.type = "bandpass";
+  grit.Q.value = 0.7;
+  ribs.type = "sawtooth";
+  for (const level of [wind, rumble, crunch]) level.gain.value = 0;
+  if (roaming) {
+    air.connect(gust).connect(wind).connect(audio.destination);
+    air.connect(grit).connect(crunch).connect(audio.destination);
+    const soft = audio.createBiquadFilter();
+    soft.type = "lowpass";
+    soft.frequency.value = 260;
+    ribs.connect(soft).connect(rumble).connect(audio.destination);
+    ribs.start();
+  }
   air.start();
   const sampled = new Map<EngineId, ReturnType<typeof createEngine>>();
   // The car in the other lane, to the right and quieter with distance.
@@ -200,7 +221,7 @@ export function engineSound() {
   let rotor = 0;
   let lastUpdate = audio.currentTime;
   return {
-    update(run: Run, muted: boolean, foe?: Run) {
+    update(run: Driven, muted: boolean, foe?: Driven) {
       const now = audio.currentTime;
       const id = run.car.engine ?? run.car.id;
       const profile = engines[id];
@@ -223,6 +244,16 @@ export function engineSound() {
       const slide = rub > 0.6 && !muted ? Math.min(1, rub / 4) : 0;
       tread.frequency.setTargetAtTime(760 + 45 * Math.min(9, rub) + 50 * Math.sin(now * 31), now, 0.03);
       squeal.gain.setTargetAtTime(0.42 * slide, now, 0.05);
+      if (roaming) {
+        const fast = Math.hypot(vehicle.speed, vehicle.sideways);
+        const on = (what: string) => (muted ? 0 : vehicle.wheels.reduce((sum, wheel) => sum + (wheel.load > 200 && wheel.ground.surface.feel === what ? 0.25 : 0), 0));
+        gust.frequency.setTargetAtTime(180 + 11 * fast, now, 0.1);
+        wind.gain.setTargetAtTime(muted ? 0 : 0.34 * Math.min(1, fast / 62) ** 2, now, 0.1);
+        ribs.frequency.setTargetAtTime(14 + 1.9 * fast, now, 0.02);
+        rumble.gain.setTargetAtTime(0.5 * Math.sqrt(on("curb")) * Math.min(1, fast / 14), now, 0.015);
+        grit.frequency.setTargetAtTime(420 + 16 * fast, now, 0.05);
+        crunch.gain.setTargetAtTime(0.8 * Math.sqrt(on("loose")) * Math.min(1, fast / 18), now, 0.04);
+      }
       const dt = now - lastUpdate;
       lastUpdate = now;
       // Bigger turbos sing lower and louder.

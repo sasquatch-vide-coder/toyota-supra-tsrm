@@ -7,7 +7,7 @@ import type { Stuff } from "./stuff";
 
 /** Walls, fences and lights along the strip, and the gantry over its end. */
 
-function banner(text: string, background: string, color = "#faffff", stripes = false) {
+export function banner(text: string, background: string, color = "#faffff", stripes = false) {
   return paint(1024, 128, (c) => {
     c.fillStyle = background;
     c.fillRect(0, 0, 1024, 128);
@@ -54,27 +54,7 @@ export function barriers(track: THREE.Group, site: Site, stuff: Stuff) {
     banner("7M-GTE", "#1d3a5c", "#f2efe6"),
   ].map((map) => stuff.print(map, 0.42));
 
-  // Woven wire, drawn once at the size of a few links.
-  const links = paint(256, 256, (c) => {
-    c.clearRect(0, 0, 256, 256);
-    c.lineWidth = 5;
-    for (const [shade, d] of [["#242526", 2], ["#7d7f81", 0]] as const) {
-      c.strokeStyle = shade;
-      if (!d) c.lineWidth = 3;
-      for (let i = -256; i <= 256; i += 64) {
-        c.beginPath();
-        c.moveTo(i + d, 0);
-        c.lineTo(i + 256 + d, 256);
-        c.moveTo(i + d, 256);
-        c.lineTo(i + 256 + d, 0);
-        c.stroke();
-      }
-    }
-  });
-  links.wrapS = links.wrapT = THREE.RepeatWrapping;
-  const wire = new THREE.MeshStandardMaterial({ map: links, roughness: 0.5, metalness: 0.5, side: THREE.DoubleSide, transparent: true, depthWrite: false });
-  // Far off the wires are finer than a pixel and only dim what is behind them.
-  site.sited(wire, { key: "wire", cars: false, color: "diffuseColor.a*=mix(.85,.5,smoothstep(.2,1.4,fwidth(vMapUv.x)+fwidth(vMapUv.y)));" });
+  const wire = stuff.wire();
 
   for (const s of [-1, 1]) {
     const x = 3.5 + s * 8.45;

@@ -33,6 +33,7 @@ export function crowd(group: THREE.Group, site: Site, sheet: THREE.Texture, seat
   const material = site.sited(new THREE.MeshStandardMaterial({ roughness: 0.85, side: THREE.DoubleSide, alphaTest: 0.3 }), {
     key: "crowd",
     cars: false,
+    lies: "plant",
     uniforms: { people: { value: sheet } },
     vertexHead: "attribute vec4 place,luck; uniform float clock,cheer; varying vec2 vCard; varying vec3 vLuck,vRight,vToward; varying float vFlash;",
     facing: "objectNormal=vec3(0.,1.,0.);",
@@ -81,6 +82,7 @@ export function wave(group: THREE.Group, site: Site, flags: THREE.BufferGeometry
   const cloth = new THREE.MeshStandardMaterial({ roughness: 0.8, vertexColors: true, side: THREE.DoubleSide });
   site.sited(cloth, {
     key: "flags",
+    lies: "plant",
     vertexHead: "attribute vec3 pole; uniform float clock;\nconst vec3 WIND=vec3(.62,0.,.785), ASIDE=vec3(.785,0.,-.62);\nfloat billow(float x,float y,float t){ return x*(.085*sin(x*2.9-t*6.1+y*.8)+.035*sin(x*6.1-t*9.7-y*1.9)+.05*sin(t*1.3)); }",
     facing: "float when=clock+pole.x*.37+pole.z*.11; objectNormal=normalize(ASIDE-WIND*(billow(position.x+.05,position.y,when)-billow(position.x-.05,position.y,when))*10.);",
     place: "float limp=.045*position.x*position.x*(1.2+.8*sin(when*.7)); transformed=pole+WIND*(position.x*(1.-.03*limp))+ASIDE*billow(position.x,position.y,when)+vec3(0.,position.y-limp,0.);",

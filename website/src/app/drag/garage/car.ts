@@ -33,8 +33,6 @@ export function makeCar(spec: Car, { panels, struts: supports }: Exhibit, { mode
   sheet.anisotropy = grain.anisotropy = 8;
   grain.wrapS = grain.wrapT = THREE.RepeatWrapping;
   const shared: Uniforms = {
-    carX: { value: 0 },
-    carZ: { value: 0 },
     seated: { value: 0 },
     grain: { value: grain },
     shade: { value: shade },

@@ -45,10 +45,26 @@ const CELLS = [84, 14, 216] as const;
 const WAYS = 56;
 
 /** Bits of shader a material adds: `vertexHead`, `facing` (sets objectNormal), `place` (sets transformed) and `shaded` (moves worldPosition, where the shadows are looked up) go in the vertex shader. */
-type Hooks = { key: string; uniforms?: Record<string, THREE.IUniform>; vertexHead?: string; facing?: string; place?: string; shaded?: string; head?: string; color?: string; rough?: string; normal?: string; light?: string; out?: string; cars?: boolean };
+type Hooks = { key: string; uniforms?: Record<string, THREE.IUniform>; vertexHead?: string; facing?: string; place?: string; shaded?: string; head?: string; color?: string; rough?: string; normal?: string; light?: string; out?: string; cars?: boolean; lies?: "ground" | "plant" };
+
+/**
+ * What another place sees of the sky and the sun, in the stead of the raceway's box: `head` has the uniforms and
+ * `vec4 seenAt(vec3 place,vec3 normal)`, which way most of the sky is and how much, and `far` darkens `lit` where the
+ * broad shadow map does not reach. `suns` is how many cars cast their own shadows. What is built there stands at any
+ * angle and height, so its geometry brings along where each point is seen from its own corner, and how that is turned.
+ */
+export type Field = { key: string; head: string; far: string; uniforms: Record<string, THREE.IUniform>; suns: number };
+const AT_HOME = {
+  strip: ["", "", "#define vHome vSite\n#define vHomeNormal vSiteNormal\n#define fromHome(v) (v)\n#define toHome(v) (v)\n"],
+  field: [
+    "attribute vec4 home; varying vec3 vHome,vHomeNormal; varying vec4 vHomeWay;\n",
+    "{ float c=cos(home.w), s=sin(home.w); vHome=home.xyz; vHomeNormal=vec3(c*vSiteNormal.x-s*vSiteNormal.z,vSiteNormal.y,s*vSiteNormal.x+c*vSiteNormal.z); vHomeWay=vec4(c,s,0.,0.); }",
+    "varying vec3 vHome,vHomeNormal; varying vec4 vHomeWay;\nvec3 fromHome(vec3 v){ return vec3(vHomeWay.x*v.x+vHomeWay.y*v.z,v.y,vHomeWay.x*v.z-vHomeWay.y*v.x); }\nvec3 toHome(vec3 v){ return vec3(vHomeWay.x*v.x-vHomeWay.y*v.z,v.y,vHomeWay.y*v.x+vHomeWay.x*v.z); }\n",
+  ],
+};
 
 /** The light of one scene, and the materials that stand in it. */
-export function makeSite(noise: THREE.Texture) {
+export function makeSite(noise: THREE.Texture, field?: Field) {
   const room = (type: THREE.TextureDataType) => {
     const target = new THREE.WebGL3DRenderTarget(...([CELLS[0], CELLS[2], CELLS[1]] as const), { type, depthBuffer: false });
     Object.assign(target.texture, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping, wrapR: THREE.ClampToEdgeWrapping });
@@ -69,11 +85,13 @@ export function makeSite(noise: THREE.Texture) {
   /** Puts a material in this light, with whatever it adds to its own look. */
   function sited<T extends THREE.MeshStandardMaterial>(material: T, hooks: Hooks): T {
     materials.add(material);
-    material.customProgramCacheKey = () => "site " + hooks.key;
+    material.customProgramCacheKey = () => (field?.key ?? "site") + " " + hooks.key;
+    const own = field && !hooks.lies ? AT_HOME.field : AT_HOME.strip;
+    const suns = Array.from({ length: hooks.cars === false ? 0 : (field?.suns ?? 2) }, (_, i) => i + 1);
     material.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, uniforms, hooks.uniforms);
+      Object.assign(shader.uniforms, uniforms, field?.uniforms, hooks.uniforms);
       shader.vertexShader = shader.vertexShader
-        .replace("void main() {", `varying vec3 vSite,vSiteNormal;\n${hooks.vertexHead ?? ""}\nvoid main() {`)
+        .replace("void main() {", `varying vec3 vSite,vSiteNormal;\n${own[0]}${hooks.vertexHead ?? ""}\nvoid main() {`)
         .replace("#include <beginnormal_vertex>", "#include <beginnormal_vertex>\n" + (hooks.facing ?? ""))
         .replace("#include <begin_vertex>", "#include <begin_vertex>\n" + (hooks.place ?? ""))
         .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\n" + (hooks.shaded ?? ""))
@@ -84,7 +102,8 @@ export function makeSite(noise: THREE.Texture) {
             vSite=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz; vSiteNormal=mat3(modelMatrix)*mat3(instanceMatrix)*objectNormal;
           #else
             vSite=(modelMatrix*vec4(transformed,1.)).xyz; vSiteNormal=mat3(modelMatrix)*objectNormal;
-          #endif`,
+          #endif
+          ${own[1]}`,
         );
       const begin = THREE.ShaderChunk.lights_fragment_begin;
       shader.fragmentShader = shader.fragmentShader
@@ -94,6 +113,8 @@ export function makeSite(noise: THREE.Texture) {
           uniform highp sampler3D openSky,lampLight;
           uniform sampler2D noiseMap;
           uniform float clock;
+          ${own[2]}
+          ${field ? `const int LIES=${hooks.lies === "ground" ? 1 : hooks.lies === "plant" ? 2 : 0};\n${field.head}` : ""}
           vec3 roomAt(vec3 p){ return (p-vec3(${BOX.x[0].toFixed(1)},${BOX.y[0].toFixed(1)},${BOX.z[0].toFixed(1)}))/vec3(${(BOX.x[1] - BOX.x[0]).toFixed(1)},${(BOX.y[1] - BOX.y[0]).toFixed(1)},${(BOX.z[1] - BOX.z[0]).toFixed(1)}); }
           // Height in metres of a rough surface, turned into a slope.
           vec3 bumped(vec3 n,float height){
@@ -115,8 +136,8 @@ export function makeSite(noise: THREE.Texture) {
           vec3 siteNormal=transformNormalByInverseViewMatrix(geometryNormal,viewMatrix);
           vec3 cell=roomAt(vSite+siteNormal*.7);
           vec3 off_=max(max(-cell,cell-1.),0.);
-          float inside=1.-smoothstep(0.,.03,max(off_.x,max(off_.y,off_.z)));
-          vec4 seen=mix(vec4(0.,.5,0.,1.),textureLod(openSky,cell.xzy,0.),inside);
+          float inside=${field ? "0." : "1.-smoothstep(0.,.03,max(off_.x,max(off_.y,off_.z)))"};
+          vec4 seen=${field ? "seenAt(vSite,siteNormal)" : "mix(vec4(0.,.5,0.,1.),textureLod(openSky,cell.xzy,0.),inside)"};
           float sky=clamp(seen.a+1.15*dot(siteNormal,seen.xyz-vec3(0.,.5,0.)*seen.a),.015,1.);
           IncidentLight directLight;
           directLight.direction=directionalLights[0].direction;
@@ -124,13 +145,13 @@ export function makeSite(noise: THREE.Texture) {
           float lit=1.;
           #ifdef USE_SHADOWMAP
             lit=getShadow(directionalShadowMap[0],directionalLightShadows[0].shadowMapSize,1.,directionalLightShadows[0].shadowBias,directionalLightShadows[0].shadowRadius,vDirectionalShadowCoord[0]);
+            ${field?.far ?? ""}
             ${
-              hooks.cars === false
-                ? ""
-                : `#if NUM_DIR_LIGHT_SHADOWS > 2
-            lit*=getShadow(directionalShadowMap[1],directionalLightShadows[1].shadowMapSize,1.,directionalLightShadows[1].shadowBias,directionalLightShadows[1].shadowRadius,vDirectionalShadowCoord[1]);
-            lit*=getShadow(directionalShadowMap[2],directionalLightShadows[2].shadowMapSize,1.,directionalLightShadows[2].shadowBias,directionalLightShadows[2].shadowRadius,vDirectionalShadowCoord[2]);
+              suns.length
+                ? `#if NUM_DIR_LIGHT_SHADOWS > ${suns.length}
+            ${suns.map((i) => `lit*=getShadow(directionalShadowMap[${i}],directionalLightShadows[${i}].shadowMapSize,1.,directionalLightShadows[${i}].shadowBias,directionalLightShadows[${i}].shadowRadius,vDirectionalShadowCoord[${i}]);`).join("\n")}
             #endif`
+                : ""
             }
           #endif
           directLight.color=directionalLights[0].color*lit;

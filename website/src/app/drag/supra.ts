@@ -2,9 +2,12 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import type { Car } from "./cars";
+import { cutHood, cutTips } from "./dress";
 import { finishFor, type Uniforms } from "./finishes";
-import { MPH, type Run } from "./simulation";
+import type { Driven } from "./driven";
+import { MPH } from "./simulation";
 import { hang, isTire, mount } from "./tires";
+import { shows, type Levels } from "./upgrades";
 
 // Each Supra is modelled and lit by scripts/supra_model.
 const SHADE = { x: -3.4, z: -3.2, width: 5, length: 12.4 };
@@ -12,20 +15,22 @@ const SHADE = { x: -3.4, z: -3.2, width: 5, length: 12.4 };
 export async function loadSupra({ id }: Car) {
   const textures = new THREE.TextureLoader();
   const models = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const [model, tires, shade, sheet, grain] = await Promise.all([
+  const [model, tires, pipes, shade, sheet, grain] = await Promise.all([
     models.loadAsync("/drag/" + id + ".glb"),
     models.loadAsync("/drag/" + id + "-tires.glb"),
+    models.loadAsync("/drag/" + id + "-pipes.glb"),
     ...[id + "-shade", id + "-panel", "grain"].map((name) => textures.loadAsync("/drag/" + name + ".webp")),
   ] as const);
-  return { model: model.scene, tires: tires.scene, shade, sheet, grain };
+  return { model: model.scene, tires: tires.scene, pipes: pipes.scene, shade, sheet, grain };
 }
 
 export function makeSupra(
   spec: Car,
-  { model, tires, shade, sheet, grain }: Awaited<ReturnType<typeof loadSupra>>,
+  { model, tires, pipes, shade, sheet, grain }: Awaited<ReturnType<typeof loadSupra>>,
   sunColor: THREE.Color,
   probe: THREE.Vector3,
   sun = 1,
+  circuit = false, // hills, and a sun that comes from any side
 ) {
   shade.flipY = sheet.flipY = false;
   sheet.colorSpace = THREE.SRGBColorSpace;
@@ -34,10 +39,9 @@ export function makeSupra(
   const rearTarget = new THREE.WebGLRenderTarget(640, 176, { type: THREE.HalfFloatType, samples: 4 });
   const sideTarget = new THREE.WebGLRenderTarget(320, 240, { type: THREE.HalfFloatType, samples: 4 });
   const shared: Uniforms = {
-    carX: { value: 0 },
-    carZ: { value: 0 },
-    carTurn: { value: new THREE.Vector2(1, 0) },
-    aligned: { value: 1 },
+    carAt: { value: new THREE.Matrix4() },
+    aligned: { value: circuit ? 0 : 1 },
+    skyShare: { value: 1 },
     seated: { value: 0 },
     grain: { value: grain },
     shade: { value: shade },
@@ -57,17 +61,20 @@ export function makeSupra(
   const finishes = new Map<string, THREE.MeshPhysicalMaterial>();
   const nodes: Record<string, THREE.Object3D> = {};
   let rearview!: THREE.Mesh, side!: THREE.Mesh;
+  const finish = (name: string, part: string) => {
+    const key = (part === "body" || part === "wheel" ? part : "cabin") + "/" + name;
+    if (!finishes.has(key)) finishes.set(key, finishFor(name, spec, shared, part, sun, circuit));
+    return finishes.get(key)!;
+  };
+  const tailpipes = [...pipes.clone().children];
   // The loaded model stays whole, for another car of the same kind.
-  for (const node of [...model.clone().children, ...tires.clone().children]) {
+  for (const node of [...model.clone().children, ...tires.clone().children, ...tailpipes]) {
     nodes[node.name] = node;
     node.traverse((item) => {
       if (!(item instanceof THREE.Mesh)) return;
       const name = item.material.name as string;
-      const part = isTire(node.name) ? "wheel" : node.name;
-      const key = (part === "body" || part === "wheel" ? part : "cabin") + "/" + name;
-      if (!finishes.has(key))
-        finishes.set(key, finishFor(name, spec, shared, part, sun));
-      item.material = finishes.get(key)!;
+      // The light of the garage is on the tailpipes, so they take that of the place they are in, as the wheels do.
+      item.material = finish(name, isTire(node.name) || tailpipes.includes(node) ? "wheel" : node.name);
       item.receiveShadow = true;
       item.castShadow = !item.material.transparent;
       if (item.material.transparent) item.renderOrder = name === "lens" ? 3 : 4;
@@ -86,7 +93,23 @@ export function makeSupra(
     }),
   );
   for (const node of Object.values(nodes)) if (isTire(node.name)) hang(wheels, node);
-  let shod: number | undefined;
+
+  const painted = nodes.body.getObjectByProperty("material", finish("paint", "body")) as THREE.Mesh;
+  const tips = ["chrome", "void"].map((name) => cutTips(nodes.body.getObjectByProperty("material", finish(name, "body")) as THREE.Mesh));
+  let hood: THREE.Mesh | undefined;
+  let worn = "";
+  /** Shows what can be seen of the upgrades with the hood shut. */
+  function wear({ tires = 0, exhaust = 0, weight = 0 }: Levels = {}) {
+    const now = [tires, exhaust, weight].join();
+    if (now === worn) return;
+    worn = now;
+    mount(wheels, tires);
+    for (const pipe of tailpipes) pipe.visible = shows(pipe.name, { exhaust });
+    for (const tip of tips) if (tip) tip.visible = !exhaust;
+    if (weight === 2) hood ??= cutHood(painted);
+    if (hood) hood.material = finish(weight === 2 ? "carbon" : "paint", "body");
+  }
+  wear(spec.kit);
   const needles = Object.entries(spec.needles);
   const rest = new Map(["steering", ...Object.keys(spec.needles)].map((n) => [n, nodes[n].quaternion.clone()]));
   const turn = new THREE.Quaternion(),
@@ -134,7 +157,7 @@ export function makeSupra(
   );
   glow.position.set(0, 0.011, 3.45);
   glow.renderOrder = 2;
-  car.add(ground, glow);
+  if (!circuit) car.add(ground, glow);
   // Flat on the road around the car, for the shadow the sun throws when the traced one no longer fits.
   const cast = new THREE.Mesh(
     new THREE.PlaneGeometry(26, 26).rotateX(-Math.PI / 2),
@@ -148,7 +171,7 @@ export function makeSupra(
   cast.position.y = 0.007;
   cast.receiveShadow = true;
   cast.renderOrder = 1;
-  car.add(cast);
+  if (!circuit) car.add(cast);
 
   const brakes = finishes.get("body/redlens")!,
     markers = finishes.get("body/amber")!;
@@ -221,19 +244,45 @@ export function makeSupra(
     rearview.visible = side.visible = true;
   }
 
+  const basis = [0, 1, 2].map(() => new THREE.Vector3());
+  /** Stands the car on the ground under its wheels, however that slopes. */
+  function stand({ x, z, yaw, wheels: [a, b, c, d], setup: { axles, track } }: Driven["vehicle"]) {
+    const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
+    const [front, rear] = [(a.ground.height + b.ground.height) / 2, (c.ground.height + d.ground.height) / 2];
+    const [right, up, back] = basis;
+    back.set(sin, (rear - front) / (axles[1] - axles[0]), cos).normalize();
+    right.set(cos, (b.ground.height + d.ground.height - a.ground.height - c.ground.height) / 2 / track, -sin);
+    up.crossVectors(back, right).normalize();
+    right.crossVectors(up, back);
+    car.quaternion.setFromRotationMatrix(car.matrix.makeBasis(right, up, back));
+    car.position.set(x, front + ((rear - front) * -axles[0]) / (axles[1] - axles[0]), z);
+  }
+
+  const DROOP = 0.08; // m a wheel hangs down once it is off the ground
+  /** Shows a car that jumps or tumbles just as its body lies in the air, with the wheels hanging from it. */
+  function fly({ position, right, up, back, wheels: four, setup: { center } }: Driven["vehicle"]) {
+    car.quaternion.setFromRotationMatrix(car.matrix.makeBasis(basis[0].fromArray(right), basis[1].fromArray(up), basis[2].fromArray(back)));
+    car.position.fromArray(position).addScaledVector(basis[1], -center.height).addScaledVector(basis[2], -center.z);
+    body.rotation.set(0, 0, 0);
+    body.position.y = 0;
+    four.forEach(({ squash, travel }, i) => (wheels[i].position.y = spec.hub[1] - (squash > 0 ? THREE.MathUtils.clamp(travel, -0.1, DROOP) : DROOP)));
+  }
+
   /** Shows the car as it stands and drives. `shown` is how far from where it is. */
-  function update(run: Run, shown: { x: number; z: number; yaw: number }, time: number, cockpit: boolean) {
+  function update(run: Driven, shown: { x: number; z: number; yaw: number }, time: number, cockpit: boolean) {
     const { vehicle } = run;
-    const { tires: set = 0 } = run.car.kit ?? {};
-    if (set !== shod) mount(wheels, (shod = set));
-    car.position.x = shared.carX.value = vehicle.x + shown.x;
-    car.position.z = shared.carZ.value = vehicle.z + shown.z;
-    const yaw = (car.rotation.y = vehicle.yaw + shown.yaw);
-    (shared.carTurn.value as THREE.Vector2).set(Math.cos(yaw), Math.sin(yaw));
-    const aligned = (shared.aligned.value = THREE.MathUtils.smoothstep(Math.cos(yaw), 0.984, 0.998));
-    cast.rotation.y = -yaw;
-    cast.visible = aligned < 1;
-    cast.material.opacity = 0.62 * (1 - aligned);
+    wear(run.car.kit);
+    const flying = circuit && (vehicle.up[1] < 0.8 || vehicle.wheels.some((wheel) => wheel.squash <= 0));
+    if (circuit && !flying) stand(vehicle);
+    else if (!circuit) {
+      car.position.x = vehicle.x + shown.x;
+      car.position.z = vehicle.z + shown.z;
+      const yaw = (car.rotation.y = vehicle.yaw + shown.yaw);
+      const aligned = (shared.aligned.value = THREE.MathUtils.smoothstep(Math.cos(yaw), 0.984, 0.998));
+      cast.rotation.y = -yaw;
+      cast.visible = aligned < 1;
+      cast.material.opacity = 0.62 * (1 - aligned);
+    }
     shared.seated.value = cockpit ? 1 : 0;
     // The body rides on its springs: back on its haunches under power, nose down under braking.
     const { pitch, roll, rise } = vehicle.lean;
@@ -247,7 +296,12 @@ export function makeSupra(
       const side = Math.sign(wheel.position.x);
       wheel.rotation.z = 0.35 + i * 1.9 - side * vehicle.wheels[i].angle;
       wheel.rotation.y = (side * Math.PI) / 2 + (i < 2 ? steer * vehicle.setup.lock : 0);
+      // Off the ground it hangs from the car.
+      if (circuit) wheel.position.y = spec.hub[1] + Math.max(0, vehicle.wheels[i].travel - DROOP);
     });
+    if (flying) fly(vehicle);
+    car.updateMatrix();
+    (shared.carAt.value as THREE.Matrix4).copy(car.matrix).invert();
     const dials = { rpm: run.rpm, mph: run.speed * MPH, boost: run.boost };
     for (const [name, angle] of needles) rotate(name, angle(dials));
     rotate("steering", steer * 400);
@@ -260,5 +314,5 @@ export function makeSupra(
   function dispose() {
     for (const t of [shade, sheet, grain, rearTarget, sideTarget]) t.dispose();
   }
-  return { car, body, cast, eye, update, reflect, repaint, dispose };
+  return { car, body, cast, eye, shared, wear, update, reflect, repaint, dispose };
 }

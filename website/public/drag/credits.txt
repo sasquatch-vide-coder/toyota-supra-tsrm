@@ -30,3 +30,10 @@ https://polyhaven.com/a/brown_leather
 Trackside terrain
 Withered Grass by Charlotte Baglioni
 https://polyhaven.com/a/withered_grass
+
+Laguna Seca
+Road, walls, buildings and bridges: © OpenStreetMap contributors, Open Database License
+https://www.openstreetmap.org/copyright
+Heights (3DEP) and aerial photographs (NAIP): U.S. Geological Survey and U.S. Department of Agriculture, public domain
+https://www.usgs.gov/the-national-map-data-delivery
+Not affiliated with or endorsed by the raceway.

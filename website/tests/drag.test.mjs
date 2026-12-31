@@ -1,20 +1,21 @@
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { gunzipSync } from "node:zlib";
 import { test } from "node:test";
 import { build } from "esbuild";
 
 // Load the same TypeScript simulation as the browser, without requiring a DOM or a Next build.
 const { outputFiles } = await build({
   stdin: {
-    contents: 'export * from "./src/app/drag/simulation"; export { Driver, RIVALS, outcome } from "./src/app/drag/rival"; export { prize, balance, earn, spend } from "./src/app/drag/purse"; export { dyno } from "./src/app/drag/engine"; export { keep as remember } from "./src/app/drag/storage"; export * as UPGRADES from "./src/app/drag/upgrades"; export * as TIRES from "./src/app/drag/tires"; export { CARS } from "./src/app/drag/cars"; export * as GARAGE from "./src/app/drag/garage/parts"; export * as ONLINE from "./src/app/drag/online"; export { Rooms } from "./src/app/drag/rooms"; export * as COURSE from "./src/app/drag/course"; export * as PHYSICS from "./src/app/drag/physics/vehicle"; export { Pilot, Route } from "./src/app/drag/physics/pilot"; export { bound, collide } from "./src/app/drag/physics/contact"; export { setupOf } from "./src/app/drag/physics/setup"; export { ASPHALT, flat } from "./src/app/drag/physics/ground"; export { controller } from "./src/app/drag/gamepad"; export { makePace } from "./src/app/drag/pace";',
+    contents: 'export * from "./src/app/drag/simulation"; export { Driver, RIVALS, outcome } from "./src/app/drag/rival"; export { prize, balance, earn, spend } from "./src/app/drag/purse"; export { dyno } from "./src/app/drag/engine"; export { keep as remember } from "./src/app/drag/storage"; export * as UPGRADES from "./src/app/drag/upgrades"; export * as TIRES from "./src/app/drag/tires"; export * as DRESS from "./src/app/drag/dress"; export { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js"; export { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js"; export { Box3, Vector3 } from "three"; export { CARS } from "./src/app/drag/cars"; export * as GARAGE from "./src/app/drag/garage/parts"; export * as ONLINE from "./src/app/drag/online"; export { Rooms } from "./src/app/drag/rooms"; export * as COURSE from "./src/app/drag/course"; export * as PHYSICS from "./src/app/drag/physics/vehicle"; export { Pilot, Route } from "./src/app/drag/physics/pilot"; export { bound, collide } from "./src/app/drag/physics/contact"; export { setupOf } from "./src/app/drag/physics/setup"; export { ASPHALT, flat } from "./src/app/drag/physics/ground"; export { controller } from "./src/app/drag/gamepad"; export { makePace } from "./src/app/drag/pace"; export * as LAGUNA from "./src/app/drag/laguna-seca/circuit"; export * as WATCH from "./src/app/drag/laguna-seca/watch"; export { Drive } from "./src/app/drag/laguna-seca/drive"; export { Ace, paceOf } from "./src/app/drag/laguna-seca/ace";',
     resolveDir: process.cwd(),
   },
   bundle: true,
   write: false,
   format: "esm",
 });
-const { Run, FINISH, MPH, COUNTDOWN, CARS, GARAGE, dyno, prize, balance, earn, Driver, RIVALS, outcome, spend, UPGRADES, TIRES, remember, ONLINE, Rooms, COURSE, PHYSICS, Pilot, Route, bound, collide, setupOf, ASPHALT, flat, controller, makePace } = await import(
+const { Run, FINISH, MPH, COUNTDOWN, CARS, GARAGE, dyno, prize, balance, earn, Driver, RIVALS, outcome, spend, UPGRADES, TIRES, DRESS, GLTFLoader, MeshoptDecoder, Box3, Vector3, remember, ONLINE, Rooms, COURSE, PHYSICS, Pilot, Route, bound, collide, setupOf, ASPHALT, flat, controller, makePace, LAGUNA, WATCH, Drive, Ace, paceOf } = await import(
   "data:text/javascript;base64," + Buffer.from(outputFiles[0].contents).toString("base64")
 );
 
@@ -589,6 +590,51 @@ test("better tires go on the wheels, and the factory ones come back", async () =
   }
 });
 
+test("the driven car takes the carbon hood and the tailpipes that the garage shows", async () => {
+  const { cutHood, cutTips } = DRESS;
+  const model = async (name) => {
+    const file = await readFile("public/drag/" + name + ".glb");
+    const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+    const { scene } = await loader.parseAsync(file.buffer.slice(file.byteOffset, file.byteOffset + file.length), "");
+    scene.updateMatrixWorld();
+    return scene;
+  };
+  const parts = (scene, node, name) => {
+    const found = [];
+    scene.children.find((item) => item.name === node).traverse((item) => item.material?.name === name && found.push(item));
+    return found;
+  };
+  // Only the corners that triangles use: both pieces share the rest.
+  const box = (mesh) => {
+    const { attributes, index } = mesh.geometry;
+    const made = new Box3(), spot = new Vector3();
+    for (let i = 0; i < index.count; i++) made.expandByPoint(spot.fromBufferAttribute(attributes.position, index.getX(i)).applyMatrix4(mesh.matrixWorld));
+    return made;
+  };
+  const near = (a, b, what) => {
+    for (const end of ["min", "max"]) for (const axis of ["x", "z"]) assert.ok(Math.abs(a[end][axis] - b[end][axis]) < 0.02, `${what}: ${end}.${axis} ${a[end][axis]} and ${b[end][axis]}`);
+  };
+  await Promise.all(Object.values(CARS).map(async ({ id }) => {
+    const [car, garage, tuned, pipes] = await Promise.all(["", "-garage", "-tuned", "-pipes"].map((part) => model(id + part)));
+    const [paint] = parts(car, "body", "paint");
+    const [whole, corners] = [paint.geometry, paint.geometry.index.count];
+    const hood = cutHood(paint);
+    assert.ok(hood, id + " has a hood");
+    hood.updateMatrixWorld();
+    near(box(hood), box(parts(garage, "hood", "paint")[0]), id + " hood");
+    assert.equal(hood.geometry.index.count + paint.geometry.index.count, corners);
+    assert.equal(whole.index.count, corners); // still whole for another car of the kind
+    for (const name of ["chrome", "void"]) {
+      const tips = cutTips(parts(car, "body", name)[0]);
+      assert.ok(tips, id + " has tips");
+      tips.updateMatrixWorld();
+      near(box(tips), box(parts(garage, "exhaust=0", name)[0]), id + " tips");
+    }
+    assert.deepEqual(pipes.children.map(({ name }) => name).sort(), ["exhaust=1", "exhaust=2"]);
+    for (const { name } of pipes.children) assert.ok(new Box3().setFromObject(pipes.children.find((item) => item.name === name)).equals(new Box3().setFromObject(tuned.children.find((item) => item.name === name))));
+  }));
+});
+
 test("a garage panel swings fully open, fully shut and can turn back halfway", () => {
   const { advance, ease } = GARAGE;
   let share = 0;
@@ -959,6 +1005,165 @@ test("walls hold a car in and two cars push each other away without gaining anyt
     assert.ok(energy() <= before + 1);
   }
   assert.ok(hit > 8 && b.z < -1 && a.z > b.z + 3);
+});
+
+// The files that the browser loads.
+let laguna;
+function circuit() {
+  if (!laguna) {
+    const { buffer, byteOffset, length } = gunzipSync(readFileSync("public/drag/laguna/circuit.bin"));
+    laguna = LAGUNA.readCircuit(buffer.slice(byteOffset, byteOffset + length));
+  }
+  return laguna;
+}
+/** Lets the driver that knows the fast line go on until something is true. */
+function lead(drive, effort, until, limit = 400) {
+  const ace = new Ace(drive, paceOf(drive.car, drive.circuit, effort));
+  let seconds = 0;
+  for (; !until() && seconds < limit; seconds += 1 / 120) {
+    ace.act();
+    drive.advance(1 / 120);
+  }
+  assert.ok(seconds < limit, "it got there");
+  return drive;
+}
+
+test("Laguna Seca is as long and as hilly as the real one, and nothing stands in its road", () => {
+  const track = circuit();
+  assert.ok(Math.abs(track.total - 3602) < 30, "2.238 miles");
+  const heights = Array.from({ length: track.n }, (_, i) => track.roadHeight(i, 0, 0));
+  const climb = Math.max(...heights) - Math.min(...heights);
+  assert.ok(climb > 50 && climb < 60, "180 feet from the lowest to the highest place");
+  // The Corkscrew falls six floors in the length of a few cars.
+  const at = (s) => track.roadHeight(Math.round(s / track.step), 0, 0);
+  assert.ok(at(2440) - at(2580) > 14);
+  for (const { line, kind } of track.walls)
+    for (const [x, z] of line) {
+      const spot = track.locate(x, z);
+      if (spot) assert.ok(Math.abs(spot.off) > track.edge(spot.off, spot.station, spot.share), `${kind} at ${spot.along}`);
+    }
+});
+
+test("those who watch at Laguna Seca stand behind its walls, never in the run-off, the gravel or the lake", () => {
+  const track = circuit();
+  let state = 5;
+  const random = () => (state = (state * 16807) % 2147483647) / 2147483647;
+  const { seats, tents, fences } = WATCH.gather(track, WATCH.watch(track), random);
+  assert.ok(seats.length > 1100, `${seats.length} people`);
+  assert.ok(tents.length > 25, `${tents.length} tents`);
+  // Two lines cross where each has the ends of the other on both of its sides.
+  const side = (ax, az, bx, bz, x, z) => Math.sign((bx - ax) * (z - az) - (bz - az) * (x - ax));
+  const walls = track.walls.flatMap(({ line }) => line.slice(1).map((to, i) => [...line[i], ...to]));
+  const open = (x, z) => {
+    for (let i = 0; i < track.n; i += 3) {
+      const [rx, rz] = [track.x[i], track.z[i]];
+      if (Math.hypot(rx - x, rz - z) > 85) continue;
+      if (!walls.some(([ax, az, bx, bz]) => side(rx, rz, x, z, ax, az) !== side(rx, rz, x, z, bx, bz) && side(ax, az, bx, bz, rx, rz) !== side(ax, az, bx, bz, x, z))) return i * track.step;
+    }
+  };
+  const fair = [track.kinds.grass, track.kinds.scrub, track.kinds.paved];
+  const places = [...seats.map(({ at: [x, , z] }) => [x, z]), ...tents.map(({ x, z }) => [x, z])];
+  for (const [x, z] of places) {
+    assert.ok(fair.includes(track.kindAt(x, z)), `someone at ${x.toFixed()}, ${z.toFixed()} stands on ground of kind ${track.kindAt(x, z)}`);
+    assert.equal(open(x, z), undefined, `nothing between someone at ${x.toFixed()}, ${z.toFixed()} and the road`);
+  }
+  for (const [x, z] of fences.flat()) assert.equal(open(x, z), undefined, `a fence in the run-off at ${x.toFixed()}, ${z.toFixed()}`);
+  // On their feet on the ground, or on a chair.
+  for (const { at: [x, y, z], sits } of seats) assert.ok(Math.abs(y - track.height(x, z) - (sits ? 0.42 : 0)) < 1e-6);
+});
+
+test("each car laps Laguna Seca from a standing start in about the time of a real one, and no lap counts that left the road", () => {
+  for (const [id, from, to] of [["mk2", 121, 131], ["mk3", 114, 124], ["mk4", 106, 116]]) {
+    const drive = new Drive(CARS[id], circuit());
+    assert.equal(drive.phase, "ready");
+    lead(drive, 0.95, () => drive.last);
+    const { time, clean, sectors } = drive.last;
+    assert.ok(clean && time > from && time < to, `${id} ${time}`);
+    assert.ok(sectors.length === 3 && sectors[0] < sectors[1] && sectors[2] === time);
+    assert.equal(drive.best, drive.last);
+    assert.ok(drive.bestMarks.length > 350);
+  }
+  const wild = new Drive(CARS.mk4, circuit());
+  lead(wild, 0.8, () => wild.lap === 1 && wild.along > 700);
+  assert.ok(wild.clean && wild.behind === undefined);
+  // Straight on into the dirt, and then back on the road at the touch of a button.
+  Object.assign(wild, { angle: 0, gas: 1, brake: 0 });
+  for (let i = 0; i < 900 && wild.clean; i++) wild.advance(1 / 120);
+  assert.ok(!wild.clean);
+  wild.rescue();
+  assert.ok(Math.abs(wild.off) < 0.1 && wild.speed < 0.01 && !wild.clean && wild.lap === 1);
+  lead(wild, 0.8, () => wild.last);
+  assert.ok(!wild.last.clean && !wild.best);
+  wild.grid();
+  assert.ok(wild.phase === "ready" && wild.lap === 0 && wild.time === 0 && wild.clean);
+});
+
+test("with its aids on, no car spins on a circuit however hard the keys are held", () => {
+  for (const id of ["mk2", "mk3", "mk4"])
+    for (const levels of [{}, UPGRADES.CLASSES[4].rivals]) {
+      const drive = new Drive(UPGRADES.tuned(id, levels), circuit());
+      // Across the paddock, which is as good as flat and as wide as it takes.
+      drive.vehicle.place(290, -60, 0.6, 14);
+      Object.assign(drive, { gas: 1, steer: 1, keys: true });
+      let worst = 0;
+      for (let i = 0; i < 4 * 120; i++) {
+        if (i === 200) drive.steer = -1;
+        drive.advance(1 / 120);
+        const { speed, sideways } = drive.vehicle;
+        if (drive.knock > 0.1) break;
+        worst = Math.max(worst, Math.abs(Math.atan2(sideways, Math.max(1, speed))));
+      }
+      assert.ok(worst < 0.21, `${id} ${JSON.stringify(levels)} slid ${worst}`);
+    }
+});
+
+test("a crash at Laguna Seca never leaves the track's walls, whatever the car lands on", () => {
+  const track = circuit();
+  const crosses = ([px, pz], [qx, qz], [ax, az, bx, bz]) => {
+    const side = (x1, z1, x2, z2, x, z) => (x2 - x1) * (z - z1) - (z2 - z1) * (x - x1);
+    return side(px, pz, qx, qz, ax, az) * side(px, pz, qx, qz, bx, bz) < 0 && side(ax, az, bx, bz, px, pz) * side(ax, az, bx, bz, qx, qz) < 0;
+  };
+  let hits = 0;
+  for (let s = 0; s < track.total; s += 60)
+    for (const way of [-0.6, 0.6]) {
+      const drive = new Drive(CARS.mk4, track);
+      const { x, z, yaw } = track.place(s, 0);
+      drive.vehicle.place(x, z, yaw + way, 45);
+      Object.assign(drive, { phase: "running", gas: 1 });
+      let before = [x, z];
+      for (let i = 0; i < 180; i++) {
+        drive.advance(1 / 60);
+        const now = [drive.vehicle.x, drive.vehicle.z];
+        assert.ok(Number.isFinite(now[0] + now[1] + drive.vehicle.position[1]), `at ${s}`);
+        assert.ok(!track.wallsNear(...now).some((wall) => crosses(before, now, wall)), `through the wall at ${s}`);
+        // Nor does it sink into the ground, on its wheels or on its roof.
+        assert.ok(drive.vehicle.position[1] > track.height(...now) - 0.3, `sunk at ${s}`);
+        before = now;
+      }
+      assert.equal(drive.placed, 1, "it was not put back because the arithmetic failed");
+      if (drive.knock > 1) hits++;
+    }
+  assert.ok(hits > 100);
+});
+
+test("a manual gearbox changes when it is told to, but never into a gear that would burst the engine", () => {
+  const drive = new Drive(CARS.mk4, circuit());
+  drive.manual = true;
+  lead(drive, 0.7, () => drive.speed > 12);
+  assert.equal(drive.gear, 1);
+  drive.shift(1);
+  drive.advance(0.5);
+  assert.equal(drive.gear, 2);
+  drive.shift(1);
+  drive.advance(0.5);
+  drive.vehicle.place(drive.vehicle.x, drive.vehicle.z, drive.vehicle.yaw, 45);
+  drive.advance(0.1);
+  const { gear } = drive;
+  for (let i = 0; i < 4; i++) {
+    drive.shift(-1);
+    drive.advance(0.2);
+  }
+  assert.ok(gear === 3 && drive.gear === 3, "still in third");
 });
 
 test("a report puts a car on the other side of the strip, facing the same way", () => {

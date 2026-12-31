@@ -23,6 +23,7 @@ website, so none of this is needed to run or deploy it.
 | `garage_parts.py` | What those share: door edges and jambs, fuel filler, load bay, straight cuts |
 | `bay.py`, `mk3_bay.py`, `mk4_bay.py` | Their engine bays with the 5M-GE, 7M-GTE and 2JZ-GTE, laid out from photos of unmodified cars |
 | `tires.py` | The drag radials, slicks and front runners in `<car>-tires.glb`, for the garage and the strip |
+| `pipes.cjs` | Copies the aftermarket tailpipes out of `<car>-tuned.glb` into `<car>-pipes.glb`, for the car that is driven |
 | `room.py` | The workshop it stands in; `profiles.json` holds the cars' outlines for its prints and neon |
 | `garage_bake.py` | Lights the workshop, and the car both shut and open |
 
@@ -69,6 +70,10 @@ done
 
 `tires.py` takes the same arguments, and its `<car>-tires` is packed the same way. Run it again
 after a change to that car's rims.
+
+The car that is driven must show the same upgrades as the one in the garage. After packing `<car>-tuned`, run
+`node ../scripts/supra_model/pipes.cjs public/drag $CAR`. The carbon hood needs no file: `website/src/app/drag/dress.ts` cuts
+the hood and the factory exhaust tips out of `<car>.glb` by where they are.
 
 Use Blender 5.2: version 5.3.1 crashed during these bakes. Each garage module sorts the finished panels
 into hinged nodes by material and position (`owner`), so check it after moving a shut line. The
