@@ -216,8 +216,8 @@ export function readCircuit(file: ArrayBuffer) {
   const BLOCK = 24;
   const blocks = new Map<number, Wall[]>();
   const block = (i: number, j: number) => (i + 64) * 128 + j + 64;
-  const solid = (from: Point, to: Point) => {
-    const wall: Wall = [from[0], from[1], to[0], to[1]];
+  const solid = (from: Point, to: Point, soft = false) => {
+    const wall: Wall = [from[0], from[1], to[0], to[1], soft];
     if (Math.hypot(to[0] - from[0], to[1] - from[1]) < 0.05) return;
     for (let i = Math.floor((Math.min(from[0], to[0]) - 4) / BLOCK); i <= (Math.max(from[0], to[0]) + 4) / BLOCK; i++)
       for (let j = Math.floor((Math.min(from[1], to[1]) - 4) / BLOCK); j <= (Math.max(from[1], to[1]) + 4) / BLOCK; j++) {
@@ -226,12 +226,13 @@ export function readCircuit(file: ArrayBuffer) {
         blocks.get(key)!.push(wall);
       }
   };
-  for (const { line } of head.walls) line.slice(1).forEach((to, i) => solid(line[i], to));
+  for (const { kind, line } of head.walls) line.slice(1).forEach((to, i) => solid(line[i], to, kind === "tires"));
   for (const { line } of head.buildings) line.forEach((to, i) => solid(line[(i || line.length) - 1], to));
   const none: Wall[] = [];
 
   return {
     ...head,
+    wet: false,
     n, x, z, tx, tz, left, right, line, near: { ...head.near, height: near }, far: { ...head.far, height: far }, kind,
     groove: part("groove") as Uint8Array,
     sun: part("sun") as Uint8Array,
@@ -250,4 +251,21 @@ export function readCircuit(file: ArrayBuffer) {
   };
 }
 export type Circuit = ReturnType<typeof readCircuit>;
+
+const SLIPPERY = new Map<Surface, Surface>(
+  Object.entries({ curb: 0.72, paint: 0.7, paved: 0.95, dirt: 0.85, gravel: 1, grass: 0.72 }).map(([name, share]) => {
+    const dry = SURFACES[name as keyof typeof SURFACES];
+    return [dry, { ...dry, grip: dry.grip * share, wet: true }];
+  }),
+);
+SLIPPERY.set(TRACK, { ...TRACK, wet: true });
+/** The same circuit in the rain. What the water takes of the grip depends on the tires, and painted ground is the worst. */
+export const soaked = (circuit: Circuit): Circuit => ({
+  ...circuit,
+  wet: true,
+  ground: (x, z, to) => {
+    circuit.ground(x, z, to);
+    to.surface = SLIPPERY.get(to.surface) ?? to.surface;
+  },
+});
 export { CURB, VERGE };

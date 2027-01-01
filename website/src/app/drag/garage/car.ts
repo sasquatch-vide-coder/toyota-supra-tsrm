@@ -2,9 +2,10 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import type { Car } from "../cars";
-import { finishFor, type Uniforms } from "../finishes";
+import { finishFor, wearLook, type Uniforms } from "../finishes";
+import { makeRims } from "../rims";
 import { hang, isTire, mount } from "../tires";
-import { engineOf, shows, type Levels } from "../upgrades";
+import { engineOf, shows } from "../upgrades";
 import { ease, type Exhibit } from "./parts";
 
 // The car with hinges, modelled and lit by scripts/supra_model/garage.py and garage_bake.py.
@@ -182,8 +183,11 @@ export function makeCar(spec: Car, { panels, struts: supports }: Exhibit, { mode
   nodes.hood.traverse((item) => {
     if (item instanceof THREE.Mesh && item.material.name === "paint") skin.push(item);
   });
-  /** Shows the car with these upgrades on it. The aftermarket parts themselves come in through `add`. */
-  function fit(levels: Levels) {
+  const rims = makeRims(spec.id, wheels, (name) => finish(name, "wheel"));
+  const high = spec.hub[1];
+  /** Shows the car with the upgrades and the looks it has. The aftermarket parts themselves come in through `add`. */
+  function fit(whole: Car) {
+    const { kit: levels = {}, look, tune } = whole;
     for (const node of swappable) node.visible = shows(node.name, levels);
     mount(wheels, levels.tires);
     if (covers) {
@@ -192,6 +196,15 @@ export function makeCar(spec: Car, { panels, struts: supports }: Exhibit, { mode
       covers.metalness = bare ? 0.6 : 0;
     }
     for (const mesh of skin) mesh.material = finish(levels.weight === 2 ? "carbon" : "paint", "hood");
+    wearLook(finishes, whole);
+    rims.show(look, levels.brakes);
+    // The body comes down; the wheels and the floor stay where they are.
+    const low = (tune?.ride ?? 0) / 1000;
+    group.userData.low = low;
+    group.position.y = -low;
+    for (const wheel of wheels) wheel.position.y = high + low;
+    ground.position.y = 0.004 + low;
+    rims.follow();
   }
 
   return {

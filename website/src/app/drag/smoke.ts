@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { AIR, SUN, SUNLIGHT } from "./light";
+import { AIR, now, SUN, SUNLIGHT } from "./light";
 import type { Driven } from "./driven";
 
 const COUNT = 420;
@@ -58,7 +58,7 @@ export function makeSmoke(scene: THREE.Scene, camera: THREE.Camera, eye: Record<
         const vec3 sunny=vec3(${SUNLIGHT.toArray().map((v) => v.toFixed(3)).join()});
         // Sun on it, through it, and the sky all round.
         float on=clamp(dot(n,SUNWAY)*.6+.4,0.,1.), through=pow(max(dot(way,SUNWAY),0.),5.)*(1.-.55*puff.b);
-        vec3 light=sunny*(on*.42+through*.30*(1.3-dense))*(1.-.6*puff.b)*vSun+vec3(.27,.29,.35)*(.62+.38*n.y)*(1.-.35*puff.b)*(.5+.5*vSun);
+        vec3 light=sunny*(on*.42+through*.30*(1.3-dense))*(1.-.6*puff.b)*vSun+${now().puffs}*(.62+.38*n.y)*(1.-.35*puff.b)*(.5+.5*vSun);
         vec3 color=vLook.w*light;
         float reach=length(vWorld-cameraPosition);
         color=mix(color,haze(way),veil(reach,cameraPosition.y,vWorld.y-cameraPosition.y));
@@ -75,7 +75,7 @@ export function makeSmoke(scene: THREE.Scene, camera: THREE.Camera, eye: Record<
   scene.add(cloud);
 
   const alive: Puff[] = [];
-  const due = { smoke: 0, spray: 0, dust: 0 };
+  const dues = new WeakMap<Driven, { smoke: number; spray: number; dust: number; steam: number; energy: number }>(); // of each car
   let last = 0;
   const ahead = new THREE.Vector3();
   const { random } = Math;
@@ -85,10 +85,10 @@ export function makeSmoke(scene: THREE.Scene, camera: THREE.Camera, eye: Record<
     alive.push(puff);
   };
 
-  /** `x` and `z` are how far the car is shown from where it is. Returns whether any smoke is left. */
-  return function update(run: Driven, shown: { x: number; z: number }, time: number) {
-    const dt = Math.min(0.05, Math.max(0, (time - last) / 1000));
-    last = time;
+  /** What a car throws up. `x` and `z` are how far it is shown from where it is. */
+  function rise(run: Driven, shown: { x: number; z: number }, dt: number) {
+    let due = dues.get(run);
+    if (!due) dues.set(run, (due = { smoke: 0, spray: 0, dust: 0, steam: 0, energy: run.vehicle.damage?.energy ?? 0 }));
     const { vehicle, slip, heat } = run;
     const { right, back } = vehicle;
     const hot = THREE.MathUtils.smoothstep(heat, 35, 95);
@@ -117,8 +117,21 @@ export function makeSmoke(scene: THREE.Scene, camera: THREE.Camera, eye: Record<
       }, wheel.ground.height);
     }
     // Water thrown up by the tires, and what they still carry a moment later.
-    due.spray = wet && (run.spinning || moving > 3) ? due.spray + dt * (30 + 8 * Math.min(10, slip + moving * 0.4)) : 0;
-    for (; due.spray >= 1; due.spray--) {
+    const rainy = wet && vehicle.wheels[0].ground.surface.wet && now().mood === "rain";
+    if (rainy) {
+      // On a wet road a car draws a whole cloud of it along.
+      due.spray = moving > 7 ? due.spray + dt * Math.min(58, moving * 1.5) : 0;
+      for (; due.spray >= 1; due.spray--) {
+        const wheel = vehicle.wheels[Math.floor(random() * 4)], ago = random() * dt, fast = Math.min(1, moving / 45);
+        const out = (random() - 0.5) * 2.4;
+        add({
+          x: wheel.x + back[0] * 0.5 + right[0] * out * 0.1 - way[0] * ago, y: 0.1 + 0.2 * random(), z: wheel.z + back[2] * 0.5 + right[2] * out * 0.1 - way[1] * ago,
+          vx: way[0] * (0.25 + 0.3 * random()) + right[0] * out, vy: 0.5 + 1.9 * random() * fast, vz: way[1] * (0.25 + 0.3 * random()) + right[2] * out,
+          age: 0, life: 0.6 + 0.8 * random(), size: 0.34 + 0.34 * random(), grow: 1.9 + 1.9 * random(), thick: 0.05 + 0.2 * fast, tone: 0.8, spin: random() - 0.5, turn: random() * 6.28,
+        }, wheel.ground.height);
+      }
+    } else due.spray = wet && (run.spinning || moving > 3) ? due.spray + dt * (30 + 8 * Math.min(10, slip + moving * 0.4)) : 0;
+    for (; !rainy && due.spray >= 1; due.spray--) {
       const wheel = rear[random() < 0.5 ? 0 : 1];
       const [out, away] = [(random() - 0.5) * 1.3, 1 + (2 + slip * 0.35) * random()];
       add({
@@ -127,9 +140,35 @@ export function makeSmoke(scene: THREE.Scene, camera: THREE.Camera, eye: Record<
         age: 0, life: 0.45 + 0.5 * random(), size: 0.07 + 0.1 * random(), grow: 0.8 + 0.6 * random(), thick: 0.26, tone: 0.62, spin: 0, turn: random() * 6.28,
       }, wheel.ground.height);
     }
+    const { damage } = vehicle;
+    if (damage) {
+      const floor = vehicle.wheels[0].ground.height, high = vehicle.position[1] - floor;
+      const lost = Math.max(damage.steam, damage.fumes);
+      due.steam = lost > 0.03 ? due.steam + dt * (10 + 26 * lost) * Math.max(0.5, Math.min(2, moving / 12)) : 0;
+      for (; due.steam >= 1; due.steam--) {
+        // Out of the gaps round the hood: white from the radiator, dark from an engine that burns its oil.
+        const dark = random() * (damage.steam + damage.fumes) < damage.fumes, out = (random() - 0.5) * 1.1, far = 1.1 + 0.9 * random(), ago = random() * dt;
+        add({
+          x: vehicle.x + shown.x + right[0] * out - back[0] * far - way[0] * ago, y: high + 0.3, z: vehicle.z + shown.z + right[2] * out - back[2] * far - way[1] * ago,
+          vx: way[0] * 0.5 + random() - 0.5, vy: 0.9 + 1.2 * random(), vz: way[1] * 0.5 + random() - 0.5,
+          age: 0, life: 1.1 + 1.7 * random(), size: 0.13 + 0.12 * random(), grow: 1 + 1.1 * random(), thick: (dark ? 0.42 : 0.17) * (0.4 + 0.6 * lost), tone: dark ? 0.1 : 1, spin: (random() - 0.5) * 1.4, turn: random() * 6.28,
+        }, floor);
+      }
+      // Dust and powdered plastic out of the crash itself.
+      const burst = Math.min(9, (damage.energy - due.energy) / 9000);
+      due.energy = damage.energy;
+      for (let n = burst; n > random(); n--) {
+        const { touch } = damage, a = touch.x + (random() - 0.5) * 1.1, b = touch.z + (random() - 0.5) * 0.7;
+        add({
+          x: vehicle.x + shown.x + right[0] * a + back[0] * b, y: 0.2 + 0.5 * random(), z: vehicle.z + shown.z + right[2] * a + back[2] * b,
+          vx: way[0] * 0.25 + (random() - 0.5) * 5, vy: 0.5 + 1.6 * random(), vz: way[1] * 0.25 + (random() - 0.5) * 5,
+          age: 0, life: 0.9 + 1.3 * random(), size: 0.18 + 0.2 * random(), grow: 1.3 + random(), thick: 0.34, tone: 0.48, spin: random() - 0.5, turn: random() * 6.28,
+        }, floor);
+      }
+    }
     // Dust and grass off the road, and grit that a fast car lifts.
     const off = others.filter((wheel) => wheel.ground.surface.drag > 3 && wheel.load > 100);
-    due.dust = off.length && moving > 2 ? due.dust + dt * Math.min(60, moving * 3) : 0;
+    due.dust = off.length && !wet && moving > 2 ? due.dust + dt * Math.min(60, moving * 3) : 0;
     for (; due.dust >= 1; due.dust--) {
       const wheel = off[Math.floor(random() * off.length)];
       add({
@@ -137,6 +176,14 @@ export function makeSmoke(scene: THREE.Scene, camera: THREE.Camera, eye: Record<
         age: 0, life: 1.4 + 1.6 * random(), size: 0.2 + 0.2 * random(), grow: 1.1 + random(), thick: 0.3, tone: 0.42, spin: random() - 0.5, turn: random() * 6.28,
       }, wheel.ground.height);
     }
+  }
+
+  /** Returns whether any smoke is left. The other cars are where they are shown. */
+  return function update(run: Driven, shown: { x: number; z: number }, time: number, others: readonly Driven[] = []) {
+    const dt = Math.min(0.05, Math.max(0, (time - last) / 1000));
+    last = time;
+    rise(run, shown, dt);
+    for (const other of others) rise(other, { x: 0, z: 0 }, dt);
 
     let n = 0;
     for (let i = alive.length; i--; ) {

@@ -21,5 +21,5 @@ export const flat =
     spot.surface = surface;
   };
 
-/** A wall seen from above, which stops a car from either side. */
-export type Wall = readonly [ax: number, az: number, bx: number, bz: number];
+/** A wall seen from above, which stops a car from either side; one of tires is soft. */
+export type Wall = readonly [ax: number, az: number, bx: number, bz: number, soft?: boolean];

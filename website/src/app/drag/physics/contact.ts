@@ -1,3 +1,4 @@
+import { hitCar, hitWalls } from "./crash";
 import type { Vehicle } from "./vehicle";
 import type { Wall } from "./ground";
 
@@ -56,8 +57,12 @@ function ways({ up, right, back }: Vehicle) {
   return [[z, 0, -x], [x, 0, z]];
 }
 
+/** Whether a car can be damaged. */
+const breaks = (car: Vehicle): car is Parameters<typeof hitWalls>[0] => !!car.damage;
+
 /** Keeps a car off the walls. Returns how hard it hit, m/s. */
 export function bound(car: Vehicle, walls: readonly Wall[]) {
+  if (breaks(car)) return hitWalls(car, walls);
   let hardest = 0;
   const { x, z } = car;
   const [right, back] = ways(car);
@@ -96,6 +101,7 @@ export function bound(car: Vehicle, walls: readonly Wall[]) {
 /** Keeps two cars apart. */
 export function collide(a: Vehicle, b: Vehicle) {
   if (Math.hypot(a.x - b.x, a.z - b.z) > 6) return 0;
+  if (breaks(a) && breaks(b)) return hitCar(a, b);
   const [mine, theirs] = [corners(a), corners(b)];
   let least = Infinity,
     nx = 0,

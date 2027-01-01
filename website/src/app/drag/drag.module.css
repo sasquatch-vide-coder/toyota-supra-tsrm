@@ -65,6 +65,9 @@
   justify-content: space-between;
   z-index: 2;
 }
+.header[hidden] {
+  display: none;
+}
 .fps {
   position: absolute;
   top: 8px;
@@ -238,8 +241,8 @@
   gap: 7px;
 }
 .rivals button {
-  width: 104px;
-  height: 50px;
+  width: 118px;
+  height: 66px;
   border: 1px solid #ffffff42;
   border-radius: 7px;
   background: #0d1018b8;
@@ -271,6 +274,10 @@
 }
 .rivals button b {
   color: var(--gold);
+}
+.rivals button > span {
+  display: block;
+  color: #fff;
 }
 .rivals > span,
 .tabs {
@@ -386,6 +393,28 @@
   font-size: clamp(48px, 4.85vw, 86px);
   letter-spacing: -0.017em;
   margin: 2px 0 10px -2px;
+}
+.damage {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  margin-bottom: 10px;
+  padding: 0 12px;
+  border: 1px solid #ffffff42;
+  border-radius: 7px;
+  background: #0d1018b8;
+  color: #d5d8de;
+  font-size: 13px;
+  font-weight: 550;
+  pointer-events: auto;
+}
+.damage:hover {
+  border-color: #ffffffbc;
+}
+.carInfo .damage b {
+  padding: 0;
+  color: var(--gold);
 }
 .garage {
   display: flex;
@@ -762,18 +791,18 @@
   }
 }
 /* The clock stands in the middle: next to it there is only room for the links' names on a wide screen. */
-@media (max-width: 1560px) {
+@media (max-width: 1760px) {
   .tools a span {
     display: none;
   }
 }
-@media (max-width: 1200px) {
+@media (max-width: 1340px) {
   .tools span,
   .tools kbd {
     display: none;
   }
 }
-@media (max-width: 1060px) {
+@media (max-width: 1120px) {
   .tools {
     gap: 5px;
   }
@@ -862,4 +891,37 @@
 .game[data-pad="true"] :is(button, a):focus {
   outline: 3px solid #fff;
   outline-offset: 2px;
+}
+.watch {
+  display: flex;
+  justify-content: center;
+  margin-top: 10px;
+  pointer-events: auto;
+}
+.watch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid #ffffff42;
+  border-radius: 7px;
+  background: #0d1018b8;
+  color: #e6e8ec;
+  font-size: 13px;
+  font-weight: 600;
+}
+.watch button:hover {
+  border-color: #ffffffbc;
+}
+.watch kbd {
+  width: auto;
+  min-width: 21px;
+  height: 20px;
+  padding: 0 5px;
+}
+.posted {
+  margin: 8px 0 0;
+  color: var(--gold);
+  font-weight: 650;
 }

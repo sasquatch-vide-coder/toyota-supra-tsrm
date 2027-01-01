@@ -1,0 +1,162 @@
+.looks h3 {
+  margin: 14px 0 7px;
+  font-size: 13px;
+}
+.body {
+  max-height: max(160px, min(470px, 100vh - 420px));
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #ffffff42 transparent;
+  padding-bottom: 8px;
+}
+.body ul {
+  max-height: none;
+  overflow: visible;
+}
+.body li h3 {
+  margin: 0;
+}
+.body li button[aria-pressed="true"],
+.row button[aria-pressed="true"],
+.wide[aria-pressed="true"] {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.swatches button,
+.swatches label {
+  position: relative;
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  border: 1px solid #ffffff5c;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.swatches button:hover,
+.swatches label:hover {
+  border-color: #fff;
+}
+.swatches button[aria-pressed="true"],
+.swatches label[data-on="true"] {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+.swatches label {
+  background: conic-gradient(#e33, #ee3, #3c3, #3cc, #36e, #c3c, #e33);
+}
+.swatches input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.swatches label:focus-within {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.row button,
+.wide {
+  height: 44px;
+  border: 1px solid #ffffff42;
+  border-radius: 7px;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}
+.row small {
+  display: block;
+  color: #a9adb8;
+  font-weight: 500;
+}
+.wide {
+  width: 100%;
+  height: 34px;
+  margin-bottom: 9px;
+}
+.till {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 -16px -6px -13px;
+  padding: 9px 16px 10px 13px;
+  border-top: 1px solid #ffffff24;
+}
+.till p {
+  flex: 1;
+  margin: 0;
+  font-size: 12px;
+  color: #c9ccd4;
+}
+.till button {
+  flex: none;
+  height: 38px;
+  padding: 0 11px;
+  border: 1px solid #ffffff42;
+  border-radius: 7px;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+}
+.till button[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+.till .pay {
+  border-color: var(--gold);
+  background: var(--gold);
+  color: #161418;
+}
+.dial {
+  display: block !important;
+}
+.dial header {
+  position: static;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 0;
+}
+.dial header b {
+  color: var(--gold);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.slide {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.slide input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--gold);
+}
+.dial .slide button {
+  width: 28px;
+  height: 28px;
+  font-size: 16px;
+}
+.ends {
+  display: flex;
+  justify-content: space-between;
+  margin: 1px 37px 0;
+  color: #a9adb8;
+  font-size: 11px;
+}
+.dial[data-locked="true"] header,
+.dial[data-locked="true"] .ends {
+  opacity: 0.5;
+}

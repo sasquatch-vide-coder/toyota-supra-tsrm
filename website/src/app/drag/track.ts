@@ -10,7 +10,7 @@ import { pavement } from "./pavement";
 import { raceway } from "./raceway";
 import { startLights } from "./startlights";
 import { makeStuff } from "./stuff";
-import type { Run } from "./simulation";
+import type { Passing } from "./driven";
 
 export { TREE } from "./startlights";
 
@@ -80,7 +80,7 @@ export function makeTrack(scene: THREE.Scene, maps: Maps, site: Site) {
     wear,
     ...lights,
     /** Wind, the crowd and the boards. */
-    live(seconds: number, run: Run, foe: Run) {
+    live(seconds: number, run: Passing, foe: Passing) {
       const { clock, cheer } = site.uniforms;
       clock.value = seconds % 3600;
       const passed = Math.min(0.1, Math.max(0, seconds - before));

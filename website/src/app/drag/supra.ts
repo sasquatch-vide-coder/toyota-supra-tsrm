@@ -2,12 +2,17 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import type { Car } from "./cars";
+import { makeDents } from "./dents";
 import { cutHood, cutTips } from "./dress";
-import { finishFor, type Uniforms } from "./finishes";
+import { finishFor, wearLook, type Uniforms } from "./finishes";
+import { now } from "./light";
+import { OUTLINE } from "./physics/damage";
+import { makeRims } from "./rims";
 import type { Driven } from "./driven";
 import { MPH } from "./simulation";
 import { hang, isTire, mount } from "./tires";
-import { shows, type Levels } from "./upgrades";
+import { shows } from "./upgrades";
+import { makeWreck } from "./wreck";
 
 // Each Supra is modelled and lit by scripts/supra_model.
 const SHADE = { x: -3.4, z: -3.2, width: 5, length: 12.4 };
@@ -38,7 +43,9 @@ export function makeSupra(
   grain.wrapS = grain.wrapT = THREE.RepeatWrapping;
   const rearTarget = new THREE.WebGLRenderTarget(640, 176, { type: THREE.HalfFloatType, samples: 4 });
   const sideTarget = new THREE.WebGLRenderTarget(320, 240, { type: THREE.HalfFloatType, samples: 4 });
+  const wreck = makeWreck(), dents = makeDents(wreck.uniforms);
   const shared: Uniforms = {
+    ...dents.uniforms,
     carAt: { value: new THREE.Matrix4() },
     aligned: { value: circuit ? 0 : 1 },
     skyShare: { value: 1 },
@@ -77,6 +84,7 @@ export function makeSupra(
       item.material = finish(name, isTire(node.name) || tailpipes.includes(node) ? "wheel" : node.name);
       item.receiveShadow = true;
       item.castShadow = !item.material.transparent;
+      if (!isTire(node.name) && node.name !== "wheel") item.customDepthMaterial = dents.shadow;
       if (item.material.transparent) item.renderOrder = name === "lens" ? 3 : 4;
       if (name === "rearview") rearview = item;
       if (name === "mirror") side = item;
@@ -94,13 +102,16 @@ export function makeSupra(
   );
   for (const node of Object.values(nodes)) if (isTire(node.name)) hang(wheels, node);
 
+  wreck.take(nodes.body, (name) => finish(name, "body"), dents.shadow);
   const painted = nodes.body.getObjectByProperty("material", finish("paint", "body")) as THREE.Mesh;
   const tips = ["chrome", "void"].map((name) => cutTips(nodes.body.getObjectByProperty("material", finish(name, "body")) as THREE.Mesh));
   let hood: THREE.Mesh | undefined;
   let worn = "";
-  /** Shows what can be seen of the upgrades with the hood shut. */
-  function wear({ tires = 0, exhaust = 0, weight = 0 }: Levels = {}) {
-    const now = [tires, exhaust, weight].join();
+  const rims = makeRims(spec.id, wheels, (name) => finish(name, "wheel"));
+  /** Shows what can be seen of the upgrades with the hood shut, and the car's paint, wheels and glass. */
+  function wear(whole: Car) {
+    const { kit: { tires = 0, exhaust = 0, weight = 0, brakes = 0 } = {}, look } = whole;
+    const now = [tires, exhaust, weight, brakes, look && Object.values(look)].join();
     if (now === worn) return;
     worn = now;
     mount(wheels, tires);
@@ -108,8 +119,10 @@ export function makeSupra(
     for (const tip of tips) if (tip) tip.visible = !exhaust;
     if (weight === 2) hood ??= cutHood(painted);
     if (hood) hood.material = finish(weight === 2 ? "carbon" : "paint", "body");
+    wearLook(finishes, whole);
+    rims.show(look, brakes);
   }
-  wear(spec.kit);
+  wear(spec);
   const needles = Object.entries(spec.needles);
   const rest = new Map(["steering", ...Object.keys(spec.needles)].map((n) => [n, nodes[n].quaternion.clone()]));
   const turn = new THREE.Quaternion(),
@@ -175,8 +188,18 @@ export function makeSupra(
 
   const brakes = finishes.get("body/redlens")!,
     markers = finishes.get("body/amber")!;
-  markers.emissiveIntensity = 0.1;
-  finishes.get("cabin/needle")!.emissiveIntensity = 0.3;
+  // After dark and in the rain everybody has the lights on.
+  const lit = now().mood !== "evening";
+  markers.emissiveIntensity = lit ? 0.5 : 0.1;
+  finishes.get("cabin/needle")!.emissiveIntensity = lit ? 0.7 : 0.3;
+  // Those of the MK4 are fixed; the others keep theirs folded away.
+  if (lit && spec.id === "mk4")
+    for (const [name, bright] of [["bulb", 9], ["reflector", 1.1], ["bowl", 2.6], ["projector", 2.6]] as const) {
+      const glass = finishes.get("body/" + name);
+      if (!glass) continue;
+      glass.emissive.setRGB(1, 0.9, 0.72);
+      glass.emissiveIntensity = bright;
+    }
 
   // The mirror is a window: its corners frame what a camera behind it sees.
   const at = rearview.geometry.getAttribute("position"),
@@ -244,6 +267,24 @@ export function makeSupra(
     rearview.visible = side.visible = true;
   }
 
+  const ends = tailpipes.map((pipe) => pipe.position.clone()), moved = [0, 0] as [number, number], lean = new THREE.Quaternion(), behind = new THREE.Vector3(0, 0, 1);
+  /** Bent wheels lean and stand where the metal round them went; the exhaust goes with the bumper. */
+  function bend({ damage, wheels: four }: Driven["vehicle"]) {
+    moved.fill(0);
+    wheels.forEach((wheel, i) => {
+      const { toe, bent, flat, gone } = four[i], side = i % 2 ? 1 : -1;
+      damage?.at(spec.hub[0] * side, spec.axles[i >> 1], moved);
+      wheel.visible = !gone;
+      wheel.position.x = spec.hub[0] * side + moved[0] * 0.8;
+      wheel.position.z = spec.axles[i >> 1] + moved[1] * 0.8;
+      wheel.position.y -= 0.03 * flat;
+      wheel.rotation.y += toe;
+      if (bent) wheel.quaternion.premultiply(lean.setFromAxisAngle(behind, side * bent * 0.8));
+    });
+    damage?.at(-0.5, 2.2, moved);
+    tailpipes.forEach((pipe, i) => pipe.position.set(ends[i].x + moved[0], ends[i].y, ends[i].z + moved[1]));
+  }
+
   const basis = [0, 1, 2].map(() => new THREE.Vector3());
   /** Stands the car on the ground under its wheels, however that slopes. */
   function stand({ x, z, yaw, wheels: [a, b, c, d], setup: { axles, track } }: Driven["vehicle"]) {
@@ -260,24 +301,26 @@ export function makeSupra(
 
   const DROOP = 0.08; // m a wheel hangs down once it is off the ground
   /** Shows a car that jumps or tumbles just as its body lies in the air, with the wheels hanging from it. */
-  function fly({ position, right, up, back, wheels: four, setup: { center } }: Driven["vehicle"]) {
+  function fly({ position, right, up, back, wheels: four, setup: { center, lowered } }: Driven["vehicle"]) {
+    body.position.y = -lowered;
     car.quaternion.setFromRotationMatrix(car.matrix.makeBasis(basis[0].fromArray(right), basis[1].fromArray(up), basis[2].fromArray(back)));
     car.position.fromArray(position).addScaledVector(basis[1], -center.height).addScaledVector(basis[2], -center.z);
     body.rotation.set(0, 0, 0);
-    body.position.y = 0;
     four.forEach(({ squash, travel }, i) => (wheels[i].position.y = spec.hub[1] - (squash > 0 ? THREE.MathUtils.clamp(travel, -0.1, DROOP) : DROOP)));
   }
 
   /** Shows the car as it stands and drives. `shown` is how far from where it is. */
   function update(run: Driven, shown: { x: number; z: number; yaw: number }, time: number, cockpit: boolean) {
     const { vehicle } = run;
-    wear(run.car.kit);
-    const flying = circuit && (vehicle.up[1] < 0.8 || vehicle.wheels.some((wheel) => wheel.squash <= 0));
+    wear(run.car);
+    const flying = (circuit && (vehicle.up[1] < 0.8 || vehicle.wheels.some((wheel) => wheel.squash <= 0))) || (!!vehicle.damage && vehicle.up[1] < 0.85);
     if (circuit && !flying) stand(vehicle);
     else if (!circuit) {
       car.position.x = vehicle.x + shown.x;
       car.position.z = vehicle.z + shown.z;
-      const yaw = (car.rotation.y = vehicle.yaw + shown.yaw);
+      const yaw = vehicle.yaw + shown.yaw;
+      car.rotation.set(0, yaw, 0);
+      car.position.y = 0;
       const aligned = (shared.aligned.value = THREE.MathUtils.smoothstep(Math.cos(yaw), 0.984, 0.998));
       cast.rotation.y = -yaw;
       cast.visible = aligned < 1;
@@ -287,32 +330,38 @@ export function makeSupra(
     // The body rides on its springs: back on its haunches under power, nose down under braking.
     const { pitch, roll, rise } = vehicle.lean;
     body.rotation.set(pitch + (run.loaded ? Math.sin(time * 0.082) * 0.00045 : 0), 0, roll);
-    body.position.y = rise;
-    brakes.emissiveIntensity = run.braking ? 0.42 : 0.06;
+    body.position.y = rise - vehicle.setup.lowered;
+    brakes.emissiveIntensity = run.braking ? (lit ? 1.1 : 0.42) : lit ? 0.2 : 0.06;
     glow.visible = run.braking;
     const { steer } = vehicle.controls;
     // Each wheel rests at its own angle, as they do on a parked car.
     wheels.forEach((wheel, i) => {
       const side = Math.sign(wheel.position.x);
-      wheel.rotation.z = 0.35 + i * 1.9 - side * vehicle.wheels[i].angle;
-      wheel.rotation.y = (side * Math.PI) / 2 + (i < 2 ? steer * vehicle.setup.lock : 0);
+      wheel.rotation.set(0, (side * Math.PI) / 2 + (i < 2 ? steer * vehicle.setup.lock : 0), 0.35 + i * 1.9 - side * vehicle.wheels[i].angle);
+      wheel.position.y = spec.hub[1];
       // Off the ground it hangs from the car.
       if (circuit) wheel.position.y = spec.hub[1] + Math.max(0, vehicle.wheels[i].travel - DROOP);
     });
     if (flying) fly(vehicle);
+    bend(vehicle);
+    rims.follow();
     car.updateMatrix();
     (shared.carAt.value as THREE.Matrix4).copy(car.matrix).invert();
     const dials = { rpm: run.rpm, mph: run.speed * MPH, boost: run.boost };
     for (const [name, angle] of needles) rotate(name, angle(dials));
     rotate("steering", steer * 400);
     car.updateMatrixWorld();
+    dents.show(vehicle.damage, body, OUTLINE);
+    wreck.show(dents.uniforms.hurt.value > 0);
   }
 
   function repaint(color: [number, number, number]) {
     for (const [key, material] of finishes) if (key.endsWith("/paint")) material.color.setRGB(...color);
   }
   function dispose() {
-    for (const t of [shade, sheet, grain, rearTarget, sideTarget]) t.dispose();
+    for (const t of [shade, sheet, grain, rearTarget, sideTarget, dents]) t.dispose();
   }
-  return { car, body, cast, eye, shared, wear, update, reflect, repaint, dispose };
+  /** The color of its paint. */
+  const coat = () => finish("paint", "body").color;
+  return { id: spec.id, car, body, wreck, wheels, coat, cast, eye, shared, wear, update, reflect, repaint, dispose };
 }

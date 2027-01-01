@@ -1,5 +1,8 @@
 import * as THREE from "three";
 import type { Car } from "./cars";
+import { DENT_HEAD, DENT_LOOK, DENT_MAIN, DENT_SURFACE, dentCorners, dentDefines } from "./dents";
+import { onCars } from "./light";
+import { pigment, SHEENS } from "./look";
 
 // The car arrives with the light of the track already traced onto every vertex:
 // rgb holds what it receives from the sky, the road and its own panels, alpha how
@@ -41,13 +44,13 @@ const FINISHES: Record<string, Finish> = {
   amber: { color: [0.72, 0.13, 0.006], rough: 0.3, coat: 0.03, lamp: [1, 0.22, 0.01], uses: ["RIBS 190."] },
   redlens: { color: [0.3, 0.004, 0.005], rough: 0.3, coat: 0.03, lamp: [1, 0.018, 0.012], uses: ["RIBS 190."] },
   redpanel: { color: [0.3, 0.004, 0.005], rough: 0.3, coat: 0.03, uses: ["RIBS 190."] },
-  reflector: { color: [0.75, 0.75, 0.74], rough: 0.24, metal: 0.9 },
+  reflector: { color: [0.75, 0.75, 0.74], rough: 0.24, metal: 0.9, uses: ["FORWARD"] },
   bowl: { color: [0.75, 0.75, 0.74], rough: 0.24, metal: 0.9, lamp: [1, 0.86, 0.62] }, // lit from inside in the garage
   projector: { color: [0.02, 0.022, 0.025], rough: 0.06, coat: 0.03, lamp: [1, 0.9, 0.72] },
   camgreen: { color: [0.016, 0.026, 0.021], rough: 0.34, coat: 0.2 },
   amberback: { color: [0.7, 0.25, 0.03], rough: 0.35, metal: 0.3 },
   redback: { color: [0.45, 0.01, 0.01], rough: 0.35, metal: 0.3 },
-  bulb: { color: [0.9, 0.85, 0.75], rough: 0.12 },
+  bulb: { color: [0.9, 0.85, 0.75], rough: 0.12, uses: ["FORWARD"] },
   gold: { color: [0.55, 0.4, 0.16], rough: 0.3, metal: 0.8 },
   decal: { color: [0.12, 0.12, 0.115], rough: 0.45 },
   decalfill: { color: [0.72, 0.71, 0.66], rough: 0.4 },
@@ -61,6 +64,11 @@ const FINISHES: Record<string, Finish> = {
   alloy: { color: [0.55, 0.55, 0.54], rough: 0.44, metal: 0.75 },
   groove: { color: [0.012, 0.012, 0.012], rough: 0.4 },
   steel: { color: [0.3, 0.29, 0.28], rough: 0.38, metal: 0.9 },
+  // Wheels and brakes that go on instead of the factory ones; their colors are the player's.
+  rimcoat: { color: [0.55, 0.55, 0.54], rough: 0.32, metal: 0.75 },
+  disc: { color: [0.6, 0.59, 0.57], rough: 0.34, metal: 0.35, lamp: [1, 0.16, 0.02], uses: ["TURNED"] },
+  bell: { color: [0.06, 0.06, 0.065], rough: 0.4, metal: 0.5 },
+  caliper: { color: [0.6, 0.02, 0.014], rough: 0.34, coat: 0.05 },
   dash: { color: [0.034, 0.034, 0.037], rough: 0.58, grain: [11, 4.2] },
   hard: { color: [0.024, 0.024, 0.026], rough: 0.5, uses: ["PEBBLE .22"] },
   insert: { color: [0.105, 0.105, 0.115], rough: 0.85, grain: [16, 2], uses: ["WEAVE"] },
@@ -127,6 +135,7 @@ void main() {
     vPrint = vec2(uv.x, 1. - uv.y);
   #endif
 `;
+const dentedHead = vertexHead.replace("void main() {", DENT_HEAD + "void main() {" + DENT_MAIN);
 
 const fragmentHead = `
 varying vec4 vBaked;
@@ -145,6 +154,12 @@ uniform vec4 shadeArea;
   uniform vec3 aim[2];
 #endif
 uniform float seated, aligned, skyShare;
+#ifdef GLASS
+  uniform float film; // how much of the view behind it is blocked
+#endif
+#ifdef PEEL
+  uniform float flop; // how far the color turns towards the edges
+#endif
 uniform mat4 carAt; // from the world to the car
 vec3 toCar(vec3 v) { return mat3(carAt) * v; }
 vec3 toWorld(vec3 v) { return v * mat3(carAt); }
@@ -201,6 +216,14 @@ vec3 surroundings(vec3 viewDir, vec3 n, float rough, vec3 near, float open) {
 `;
 
 const texture = `
+#ifdef PEEL
+  if (flop > 0.) {
+    // Pearl: seen at a slant the paint leans to the next hue and grows lighter.
+    float slant = 1. - saturate(abs(dot(normal, normalize(vViewPosition))));
+    vec3 next = .6 * mix(diffuseColor.brg, diffuseColor.gbr, .3) + .55 * diffuseColor.rgb;
+    diffuseColor.rgb = mix(diffuseColor.rgb, next * 1.2 + .012, flop * smoothstep(.15, .9, slant));
+  }
+#endif
 #ifdef GRAIN
   {
     // Right beside the eye the creases of hide are finer and shallower than from across the cabin.
@@ -254,6 +277,9 @@ const texture = `
     normal = normalize(normal + toView(vec3(vPart.xy / max(ring, .001), 0.)) * lathe * .022);
   }
 #endif
+#ifdef FORWARD
+  totalEmissiveRadiance *= step(vCar.z, 0.); // the headlamps only, not the backup lamps
+#endif
 #ifdef RIBS
   {
     // Moulded prisms behind the smooth face of a lamp, with the bulbs glowing through.
@@ -272,6 +298,9 @@ const texture = `
 `;
 
 const lighting = `
+#if defined(DENTED) && defined(PEEL)
+  material.clearcoat *= 1. - bare;
+#endif
 vec3 traced = vBaked.rgb * vBaked.rgb;
 float open = vBaked.a;
 #ifdef SPINNING
@@ -292,6 +321,9 @@ float open = vBaked.a;
   // Behind the trim the body's bare inside stays in the dark.
   if (faceDirection < 0.) { traced = vec3(.004); open = 0.; material.clearcoat = 0.; material.diffuseColor *= .02; material.diffuseContribution *= .02; }
 #endif
+#ifdef SHELL
+  if (hurt > .5 && faceDirection < 0.) { traced = vec3(.006); open = 0.; material.specularColor *= .15; }
+#endif
 #ifdef CABIN
   // Eyes inside the car adapt to its shade.
   traced *= mix(1., 3.4, seated);
@@ -309,6 +341,12 @@ float open = vBaked.a;
   // What stands beside a circuit takes some of the sky, and now and then the sun.
   traced *= skyShare;
   open *= mix(1., skyShare, .6);
+#endif
+#ifdef OUTDOORS
+  {
+    vec3 facing = transformNormalByInverseViewMatrix(geometryNormal, viewMatrix), place = cameraPosition - (vec4(vViewPosition, 0.) * viewMatrix).xyz;
+    traced = nowOnCar(traced, place, facing, open);
+  }
 #endif
 IncidentLight directLight;
 directLight.direction = directionalLights[SUN].direction;
@@ -347,15 +385,20 @@ const output = `
       vec3 r = transformDirectionByInverseViewMatrix(reflect(-geometryViewDir, geometryNormal), viewMatrix);
       back = vec3(.05, .052, .055) * (1. + 2. * smoothstep(-.1, .7, r.y));
     #else
-      // From the seat the glass mirrors only the dark dash, with a little haze around the sun.
+      // From the seat the glass mirrors only the dark dash, with a little film around the sun.
       if (faceDirection < 0.) {
         back = vec3(.03);
         float glare = saturate(dot(-geometryViewDir, directionalLights[SUN].direction));
         totalEmissiveRadiance += sunColor * (.0035 * pow(glare, 9.) + .012 * pow(glare, 90.));
       }
     #endif
-    diffuseColor.a = mix(GLASS, 1., bounce);
-    outgoingLight = back * bounce + diffuse * traced * GLASS + reflectedLight.directSpecular * .5 + totalEmissiveRadiance;
+    diffuseColor.a = mix(film, 1., bounce);
+    outgoingLight = back * bounce + diffuse * traced * film + reflectedLight.directSpecular * .5 + totalEmissiveRadiance;
+    #ifdef DENTED
+      // Cracks catch the light that the rest lets through.
+      outgoingLight = mix(outgoingLight, vec3(dot(traced * .5 + sunColor * .03, vec3(.3333)) + .02) * vec3(.94, 1., 1.03) * (faceDirection < 0. ? 1.5 : 1.), crack);
+      diffuseColor.a = mix(diffuseColor.a, 1., crack * .8);
+    #endif
   }
 #endif
 #ifdef BEAM
@@ -447,6 +490,8 @@ export function finishFor(name: string, car: Car, shared: Uniforms, node: string
     material.emissiveIntensity = 0;
   }
   const defines = material.defines as Record<string, string>;
+  const dented = "dents" in shared && node !== "wheel";
+  if (dented) dentDefines(name, defines);
   defines.SUN = String(sun);
   if (roaming) defines.ROAMING = "";
   if ("skyShare" in shared) defines.OUTDOORS = ""; // the car that is driven
@@ -459,7 +504,7 @@ export function finishFor(name: string, car: Car, shared: Uniforms, node: string
   if (node === "wheel") defines.SPINNING = "";
   if (node !== "wheel" && node !== "body") defines.CABIN = "";
   if (f.glass !== undefined) {
-    defines.GLASS = f.glass.toFixed(3);
+    defines.GLASS = "";
     Object.assign(material, {
       transparent: true,
       forceSinglePass: true,
@@ -471,7 +516,8 @@ export function finishFor(name: string, car: Car, shared: Uniforms, node: string
   }
   const [x, y, w, h] = car.prints[name] ?? [0, 0, SHEET, SHEET];
   // A car that never moves, as in the garage, need not say so.
-  const own: Uniforms = { carAt: { value: new THREE.Matrix4() }, aligned: { value: 1 }, skyShare: { value: 1 }, crop: { value: new THREE.Vector4(x, y, w, h).divideScalar(SHEET) } };
+  const own: Uniforms = { carAt: { value: new THREE.Matrix4() }, aligned: { value: 1 }, skyShare: { value: 1 }, crop: { value: new THREE.Vector4(x, y, w, h).divideScalar(SHEET) }, film: { value: f.glass ?? 0 }, flop: { value: 0 } };
+  material.userData = own;
   if (name === "mirror") own.print = shared.sideView;
   else if (name === "rearview") own.print = shared.rearView;
   else own.print = shared.sheet;
@@ -481,9 +527,9 @@ export function finishFor(name: string, car: Car, shared: Uniforms, node: string
     // Multisampled edge pixels can sit outside their triangle, where stretched light and
     // normals flash white along every seam. Centroid inputs stay on the surface.
     const centroid = (way: string) => `#undef varying\n#define varying centroid ${way}\n`;
-    shader.vertexShader = centroid("out") + shader.vertexShader.replace("void main() {", vertexHead);
+    shader.vertexShader = centroid("out") + (dented ? dentCorners(shader.vertexShader.replace("void main() {", dentedHead)) : shader.vertexShader.replace("void main() {", vertexHead));
     shader.fragmentShader = (centroid("in") + shader.fragmentShader)
-      .replace("void main() {", fragmentHead + reflections + "void main() {")
+      .replace("void main() {", fragmentHead + (dented ? DENT_LOOK : "") + ("OUTDOORS" in defines ? onCars() : "") + reflections + "void main() {")
       .replace(
         "#include <map_fragment>",
         `#ifdef PRINT
@@ -502,11 +548,14 @@ export function finishFor(name: string, car: Car, shared: Uniforms, node: string
           "dot(normalize(vNormal), normalize(vViewPosition)) < -.12 ? -1. : 1.",
         ),
       )
-      .replace("#include <normal_fragment_maps>", texture)
+      .replace("#include <normal_fragment_maps>", texture + DENT_SURFACE)
       .replace(
         "#include <clearcoat_normal_fragment_maps>",
         `#ifdef PEEL
           clearcoatNormal = normalize(clearcoatNormal + faceDirection * toView(partGrain(5., 2.5)) * .035);
+        #endif
+        #if defined(DENTED) && defined(USE_CLEARCOAT)
+          clearcoatNormal = normalize(clearcoatNormal + faceDirection * fold);
         #endif`,
       )
       .replace("#include <lights_fragment_begin>", begin.slice(0, begin.indexOf("IncidentLight directLight;")) + lighting)
@@ -515,4 +564,24 @@ export function finishFor(name: string, car: Car, shared: Uniforms, node: string
   };
   material.customProgramCacheKey = () => "supra";
   return material;
+}
+
+const TINTED = [0, 0.56, 0.76, 0.91]; // share of the view that each darkness of the film blocks
+
+/** Paints a car and puts film on its windows, by its finishes as they are kept by part and name. */
+export function wearLook(finishes: Map<string, THREE.MeshPhysicalMaterial>, car: Car) {
+  const plain = { ...FINISHES.paint, ...car.finishes?.paint };
+  const { look } = car;
+  const sheen = look?.paint ? SHEENS[look.coat] : undefined;
+  const color = look?.paint ? pigment(look.paint) : plain.color;
+  for (const [key, material] of finishes) {
+    const own = material.userData as Uniforms;
+    if (key.endsWith("/paint")) {
+      material.color.setRGB(...color);
+      material.roughness = sheen?.rough ?? plain.rough;
+      material.metalness = sheen?.metal ?? plain.metal ?? 0;
+      material.clearcoatRoughness = sheen?.coat ?? plain.coat ?? 0;
+      own.flop.value = sheen?.flop ?? 0;
+    } else if (key.endsWith("/glass")) own.film.value = Math.max(FINISHES.glass.glass!, TINTED[look?.tint ?? 0]);
+  }
 }

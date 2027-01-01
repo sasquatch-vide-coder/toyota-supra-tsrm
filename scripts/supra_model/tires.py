@@ -2,7 +2,7 @@
 
 blender -b --python tires.py -- <work dir> <decal atlas.png> - [samples] [mk2|mk3|mk4]
 
-radial and slick go on the back wheels, and runner on the front with the slicks. Built like wheel.py:
+radial and slick go on the back wheels, and runner on the front with the slicks. lap and racer go on all four. Built like wheel.py:
 facing +z, axle through the origin. Each keeps inside the space cars.py leaves the factory tire.
 """
 import time
@@ -107,6 +107,24 @@ def build(CAR):
                    [(R - 0.0075, edge), (R - 0.0042, edge - 0.0050), (R - 0.0024, edge - 0.0140), (R - 0.0010, edge - 0.0420), (R, 0.0)])
     words(k, "tireyellow", "DRAG SLICK", size * 1.05, mid, face, 0)
     words(k, "tireyellow", spec["slick"], size * 0.55, mid, face, 90)
+
+    # for a circuit: stiff square shoulders in big blocks, with only two grooves to take the water away
+    k = kits["lap"] = Kit("lap")
+    edge = wide - 0.0085
+    face = carcass(k, bead + [(at(0.18), wide - 0.0014), (at(0.42), wide), (at(0.70), wide - 0.0022), (at(0.88), wide - 0.0052), (R - 0.0075, edge + 0.0010)],
+                   [(R - 0.0078, edge), (R - 0.0072, edge - 0.010), (R - 0.0070, 0.0)])
+    crown = lambda z: R - 0.0036 * (abs(z) / edge) ** 3
+    a = edge * 0.44
+    tread(k, R, [(-edge, -a - 0.0050), (-a + 0.0050, a - 0.0050), (a + 0.0050, edge)], (19, 9, 19), (0.34, 1.05, 0.34), 0.0052, 0.0062, crown)
+    words(k, "tirewhite", "TRACK DAY", size * 1.02, mid, face, 0)
+    words(k, "tirewhite", "SEMI SLICK", size * 0.46, mid, face, 90)
+
+    k = kits["racer"] = Kit("racer")
+    edge = wide - 0.0070
+    face = carcass(k, bead + [(at(0.16), wide - 0.0024), (at(0.42), wide - 0.0004), (at(0.74), wide - 0.0026), (R - 0.0140, wide - 0.0056)],
+                   [(R - 0.0085, edge), (R - 0.0048, edge - 0.0060), (R - 0.0022, edge - 0.0170), (R - 0.0008, edge - 0.0460), (R, 0.0)])
+    words(k, "tireyellow", "RACING", size * 1.08, mid, face, 0)
+    words(k, "tireyellow", "SLICK", size * 1.08, mid, face, 90)
 
     # stretched over the wide rim, so its sides lean in to a narrow tread
     k = kits["runner"] = Kit("runner")

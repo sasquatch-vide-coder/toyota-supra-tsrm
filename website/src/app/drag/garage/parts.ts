@@ -186,6 +186,8 @@ export const SPOTS: Record<Slot, Spot> = {
   cams: { view: "engine", target: [0, 0.68, -1.45], yaw: 2.86, pitch: 0.68, distance: 1.3 },
   cooling: { view: "engine", target: [0, 0.6, -1.75], yaw: 2.95, pitch: 0.95, distance: 1.5 },
   tires: { view: "outside", target: [-0.6, 0.45, 1.1], yaw: -1.2, pitch: 0.12, distance: 3.1 },
+  diff: { view: "outside", target: [0, 0.4, 1.9], yaw: -0.35, pitch: 0.05, distance: 3.2, shuts: ["hatch"] },
+  brakes: { view: "outside", target: [-0.7, 0.36, -1.25], yaw: -1.75, pitch: 0.06, distance: 3.1 },
   suspension: { view: "engine", target: [0, 0.76, -1.3], yaw: 2.9, pitch: 0.72, distance: 1.75 },
   weight: { view: "outside", target: [0, 0.6, -0.9], yaw: 2.5, pitch: 0.42, distance: 4.2, shuts: ["hood"] },
 };

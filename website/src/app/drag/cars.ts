@@ -1,4 +1,6 @@
 import type { Finish } from "./finishes";
+import type { Look } from "./look";
+import type { Tune } from "./tune";
 import type { Levels } from "./upgrades";
 
 // Everything that differs between the cars. The models themselves come from scripts/supra_model,
@@ -38,6 +40,8 @@ export type Car = {
   finishes?: Record<string, Partial<Finish>>;
   kit?: Levels; // upgrades fitted
   engine?: CarId; // whose engine is in it, if not its own
+  tune?: Tune; // how it is set up, if not as it left the factory
+  look?: Look;
 };
 
 export const CARS: Record<CarId, Car> = {

@@ -6,7 +6,10 @@ export type Rubber = {
   slip: [along: number, across: number]; // share of the road speed, and tangent of the angle, where that is
   warmth: number; // share of its grip that comes and goes with its temperature
   side?: number; // share of that hold it has left when it is pushed sideways, 1 unless told
+  wears?: number; // how quickly it wears down; not at all unless told
+  rain?: number; // share of its grip that water takes
 };
+export const WET = 0.22; // that share for a tire that does not say
 
 const SHAPE = 1.45; // the lower, the more is left once it slides
 const RISE = Math.tan(Math.PI / (2 * SHAPE));

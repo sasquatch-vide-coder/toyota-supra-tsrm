@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { BARRIERS, END, FINISH } from "./course";
 import { box, mesh, paint, PI, rod } from "./geometry";
 import { STRIPES } from "./raceway";
-import type { Site } from "./light";
+import { LIGHTPOLES, now, type Site } from "./light";
 import type { Stuff } from "./stuff";
 
 /** Walls, fences and lights along the strip, and the gantry over its end. */
@@ -140,7 +140,8 @@ export function floodlights(track: THREE.Group, site: Site, stuff: Stuff) {
     bulb = stuff.glow(16, 13.2, 9.4);
   for (const s of [-1, 1]) {
     const x = 3.5 + s * 9.55;
-    for (let z = -7; z > END; z -= 42) {
+    // By day the one behind the start would only be in the way of the view.
+    for (let z = now().mood === "night" ? LIGHTPOLES.first : -7; z > END; z -= LIGHTPOLES.every) {
       mesh(track, new THREE.CylinderGeometry(0.085, 0.17, 13.4, 14), steel, x, 6.7, z);
       mesh(track, new THREE.CylinderGeometry(0.3, 0.32, 0.5, 14), stuff.concrete(0xb9b5aa), x, 0.2, z);
       box(track, hood, x + s * 0.2, 1.35, z, 0.16, 0.62, 0.3);

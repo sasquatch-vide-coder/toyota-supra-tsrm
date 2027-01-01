@@ -20,9 +20,9 @@ const PATIENCE = 0.6; // s of holding the brake during a run before it is more t
 /** "ready" is everything before the lights: the drive up, the burnout and staging. */
 export type Phase = "ready" | "countdown" | "green" | "running" | "foul" | "finished";
 /** Why a run does not count, though it was finished. */
-export type Fault = "" | "wall" | "line";
+export type Fault = "" | "wall" | "line" | "crash";
 
-const FAULTS: Fault[] = ["", "wall", "line"];
+const FAULTS: Fault[] = ["", "wall", "line", "crash"];
 const TOLD = ["treeTime", "reaction", "elapsed", "trapSpeed", "throttle", "launch", "bite", "spun"] as const;
 /** All that another browser has to know to go on with a run by itself, counted out from the middle of the strip. */
 export type Told = Record<(typeof TOLD)[number], number> & {
@@ -48,7 +48,7 @@ export type Told = Record<(typeof TOLD)[number], number> & {
 export const LIMITS: Record<Exclude<keyof Told, "phase" | "gas" | "lift">, [least: number, most: number]> = {
   treeTime: [0, 1e4], reaction: [0, 1e4], elapsed: [0, 1e4], trapSpeed: [0, 400], throttle: [0, 1], launch: [0, 1e4], bite: [0, 20], spun: [0, 1e4],
   out: [-60, 60], z: [-950, 120], yaw: [-4, 4], sideways: [-150, 150], turning: [-20, 20], steer: [-1, 1], speed: [-60, 150], brake: [0, 1],
-  rpm: [0, 1e4], gear: [0, 6], boost: [-1, 2], shifting: [0, 1], spin: [-150, 200], heat: [-20, 1000], fault: [0, 2],
+  rpm: [0, 1e4], gear: [0, 6], boost: [-1, 2], shifting: [0, 1], spin: [-150, 200], heat: [-20, 1000], fault: [0, 3],
 };
 
 /** One pass down the strip, from the burnout to the drive back. The driver works the same pedals and wheel throughout. */
@@ -114,6 +114,7 @@ export class Run {
   park(where: "line" | "water") {
     const { vehicle } = this;
     this.pilot = undefined;
+    vehicle.damage?.repair();
     vehicle.place(laneOf(this.side), where === "line" ? START : BOX.start, 0);
     vehicle.gear = 1;
     vehicle.clutch = 0;
@@ -376,8 +377,11 @@ export class Run {
     } else {
       this.elapsed += dt;
       // Spun round or stuck against the wall: there is no finishing this one.
-      this.stranded = this.fault && vehicle.speed < 2 ? this.stranded + dt : 0;
-      if (this.stranded > 1.5) this.phase = "foul";
+      this.stranded = (this.fault || vehicle.damage?.crippled) && vehicle.speed < 2 ? this.stranded + dt : 0;
+      if (this.stranded > 1.5) {
+        this.fault ||= "crash";
+        this.phase = "foul";
+      }
     }
   }
 
@@ -502,7 +506,7 @@ export class Run {
 }
 
 /** Quarter-mile time of a car launched and shifted just right, s. */
-export function bestPass(car: Car) {
+export function bestPass(car: Car, step = 1 / 240) {
   const run = new Run(car, () => 0.5);
   const { bite, shift, redline } = car.drive;
   run.phase = "green";
@@ -510,7 +514,7 @@ export function bestPass(car: Car) {
   run.rpm = Math.min(redline, bite - 100);
   run.act();
   while (run.trapSpeed === 0 && run.elapsed < 60) {
-    run.advance(1 / 240);
+    run.advance(step);
     if (run.shiftReady && run.rpm >= shift + 100) run.act();
   }
   return run.elapsed;

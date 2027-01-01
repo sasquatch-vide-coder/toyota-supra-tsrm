@@ -11,7 +11,7 @@ type Curve = Car["drive"]["torque"];
 export type Slot =
   | "swap" // 1 is the MK3's engine and 2 the MK4's, in whichever car
   | "turbo" | "manifold" | "intake" | "air" | "ic" | "exhaust" | "fuel" | "ecu"
-  | "engine" | "cams" | "cooling" | "tires" | "suspension" | "weight";
+  | "engine" | "cams" | "cooling" | "tires" | "suspension" | "diff" | "brakes" | "weight";
 export type Levels = Partial<Record<Slot, number>>;
 export type PartId = `${Slot}${number}`;
 
@@ -58,9 +58,19 @@ const SHARED: Catalogue = {
   cooling: [{ name: "Aluminum radiator", price: 1100, text: "Twice as thick, with twin electric fans the engine no longer has to turn.", torque: flat(1.02) }],
   tires: [
     { name: "Drag radials", price: 900, text: "Soft street-legal rubber on the back wheels that holds a harder launch.", grip: 1.14 },
-    { name: "Drag slicks", price: 2600, text: "Bare, sticky and good for nothing but this.", grip: 1.32 },
+    { name: "Drag slicks", price: 2600, text: "Bare, sticky and hopeless in a corner, where the thin front ones give up early.", grip: 1.32 },
+    { name: "Track-day tires", price: 1400, text: "Street-legal rubber for lapping. Wide shoulders hold on in the corners.", grip: 1.06 },
+    { name: "Racing slicks", price: 3400, text: "As much grip in corners and under braking as there is. They need a lap to warm up.", grip: 1.13 },
   ],
-  suspension: [{ name: "Coilovers and strut bar", price: 1300, text: "Moves weight onto the rear tires off the line.", grip: 1.05 }],
+  suspension: [
+    { name: "Coilovers and strut bar", price: 1300, text: "Moves weight onto the rear tires off the line.", grip: 1.05 },
+    { name: "Track coilovers and sway bars", price: 3400, text: "Stiffer all round, so the car stays flat and the tires stay on the road.", grip: 1.03 },
+  ],
+  diff: [{ name: "Clutch-type differential", price: 1700, text: "Turns both rear wheels together, so the inside one stops spinning out of corners.", grip: 1.01 }],
+  brakes: [
+    { name: "Big brake kit", price: 2200, text: "Slotted discs and four-piston calipers that take a lot more heat before they fade.", mass: 4 },
+    { name: "Racing brakes", price: 5400, text: "Drilled two-piece discs, six-piston calipers and cooling ducts. They bite the same on the last lap as on the first.", mass: -6 },
+  ],
   weight: [
     { name: "Battery in the trunk", price: 500, text: "Puts its weight over the rear tires. The spare stays home.", grip: 1.015, mass: -28 },
     { name: "Carbon hood and gutted cabin", price: 3800, text: "A carbon-fiber hood, thin panels and the battery in the trunk.", grip: 1.015, mass: -115 },
@@ -113,7 +123,7 @@ const SWAPS: Record<CarId, Entry[]> = {
   mk4: [],
 };
 // What stays with the car when its engine comes out.
-const CHASSIS = new Set<Slot>(["swap", "exhaust", "cooling", "tires", "suspension", "weight"]);
+const CHASSIS = new Set<Slot>(["swap", "exhaust", "cooling", "tires", "suspension", "diff", "brakes", "weight"]);
 
 const COST: Record<CarId, number> = { mk2: 0.8, mk3: 1, mk4: 1.2 };
 const list = (id: CarId, engine: CarId): Part[] =>
@@ -154,13 +164,13 @@ export const fittedParts = (id: CarId, levels: Levels) => partsFor(id, levels).f
 export const missing = (id: CarId, part: Part, levels: Levels) =>
   partsFor(id, levels).filter(({ slot, level }) => level === part.needs[slot] && (levels[slot] ?? 0) < level);
 
-/** The car with these parts on it. */
-export function tuned(id: CarId, levels: Levels): Car {
-  const car = CARS[id];
+/** The car with these parts on it, as it left the factory otherwise. */
+export function tuned(id: CarId, levels: Levels, car = CARS[id]): Car {
   const parts = fittedParts(id, levels);
   if (!parts.length) return car;
   const engine = engineOf(id, levels);
-  const { redline, shift, ratios, final, torque: stock, lag } = CARS[engine].drive;
+  const donor = engine === id ? car : CARS[engine];
+  const { redline, shift, ratios, final, torque: stock, lag } = donor.drive;
   const drive = { ...car.drive, redline, shift, ratios, final, torque: stock, lag }; // an engine brings its gearbox and rear axle
   const points = [...new Set([drive.torque, ...parts.map((part) => part.torque)].flat().map(([rpm]) => rpm))];
   const torque = points
@@ -171,7 +181,7 @@ export function tuned(id: CarId, levels: Levels): Car {
   const plus = (key: "lag" | "mass") => parts.reduce((sum, part) => sum + part[key], 0);
   return {
     ...car,
-    specs: [car.specs[0], ...CARS[engine].specs.slice(1)],
+    specs: [car.specs[0], ...donor.specs.slice(1)],
     kit: levels,
     engine,
     drive: {
@@ -198,7 +208,7 @@ export function potential(id: CarId, levels: Levels) {
 export type RaceClass = {
   name: string;
   pays: number; // times each rival's purse
-  rivals: Levels; // parts on the rivals' cars
+  rivals: Levels; // parts on a car that belongs in it
 };
 export const CLASSES: RaceClass[] = [
   { name: "Stock", pays: 1, rivals: {} },
@@ -208,8 +218,8 @@ export const CLASSES: RaceClass[] = [
   { name: "Unlimited", pays: 6, rivals: { turbo: 3, manifold: 1, air: 2, exhaust: 2, ecu: 2, ic: 2, fuel: 2, cams: 2, engine: 1, tires: 2, suspension: 1, weight: 1 } },
   { name: "Swapped", pays: 8, rivals: { swap: 2, turbo: 3, manifold: 1, air: 2, exhaust: 2, ecu: 2, ic: 2, fuel: 2, cams: 2, engine: 1, tires: 2, suspension: 1, weight: 1 } },
 ];
-const LEEWAY = 0.1; // s a rival's car may be quicker than the player's
-export const rivalCar = (id: CarId, { rivals }: RaceClass) => tuned(id, rivals);
+const LEEWAY = 0.1; // s that such a car may be quicker than the player's
+
 /** The last class is for cars that another engine fits. */
 export const classesFor = (id: CarId) => CLASSES.filter(({ rivals: { swap } }) => !swap || engineOf(id, { swap }) !== id);
 /** The quickest class the car can hold its own in. */

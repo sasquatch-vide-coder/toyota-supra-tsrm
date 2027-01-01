@@ -3,13 +3,15 @@ import { density, optics } from "./optics";
 import { makePace } from "./pace";
 import type { Car } from "./cars";
 import { loadSupra, makeSupra } from "./supra";
+import { makeDebris, makeJolt } from "./debris";
 import { makeSmoke } from "./smoke";
 import { makeMarks } from "./marks";
-import { LAYER, makeSite, noiseTile, SUN, SUNLIGHT } from "./light";
+import { LAYER, makeSite, noiseTile, SUN, SUNLIGHT, turnTo } from "./light";
 import { makeSky } from "./sky";
 import { loadMaps, makeTrack, TREE } from "./track";
 import { EDGE, MIDDLE, outOf, START } from "./course";
-import type { Run } from "./simulation";
+import type { Passing } from "./driven";
+import type { View } from "./film";
 
 // How far the driver's head turns and tips from level, in radians.
 const TURN = 2.6;
@@ -22,7 +24,7 @@ const [WIDE, TALL] = [76, 58];
 
 type Paint = [number, number, number];
 /** A car to draw, and how far it is shown from where it is. */
-export type Shown = { run: Run; offset: { x: number; z: number; yaw: number } };
+export type Shown = { run: Passing; offset: { x: number; z: number; yaw: number } };
 const HERE = { x: 0, z: 0, yaw: 0 };
 
 /** Steps down from the full picture for graphics cards that cannot keep up: its resolution, and with fewer effects. */
@@ -34,9 +36,10 @@ const LEVELS = [
   { scale: 0.48, plain: true },
 ];
 
-export async function createRenderer(canvas: HTMLCanvasElement, signal: AbortSignal, first: Car, paint: Paint) {
+export async function createRenderer(canvas: HTMLCanvasElement, signal: AbortSignal, first: Car, paint: Paint, night = false) {
   const [maps, parts] = await Promise.all([loadMaps(), loadSupra(first)]);
   if (signal.aborted) return;
+  turnTo(night ? "night" : "evening");
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -53,6 +56,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, signal: AbortSig
   const evening = new THREE.WebGLCubeRenderTarget(256, { type, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
   const probe = new THREE.CubeCamera(0.1, 1500, evening);
   const bare = new THREE.Mesh(new THREE.CircleGeometry(1000, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.17, 0.125, 0.09) }));
+  if (night) bare.material.color.setRGB(0.05, 0.047, 0.042);
   bare.position.y = -1;
   scene.add(bare);
   sky.material.uniforms.disc.value = 0;
@@ -120,11 +124,14 @@ export async function createRenderer(canvas: HTMLCanvasElement, signal: AbortSig
   const foeSmoke = makeSmoke(air, camera, image.eye),
     smoke = makeSmoke(air, camera, image.eye),
     trail = makeMarks(scene);
+  const debris = makeDebris(scene, () => 0), jolt = makeJolt();
   let mark = trail(),
     foeMark = trail();
   let supra = park(first, parts, "mine"),
     foeSupra = park(first, parts, "theirs");
   foeSupra.repaint(paint);
+  await supra.wreck.prepare();
+  await foeSupra.wreck.prepare();
   scene.add(supra.car, foeSupra.car);
   await prepare();
   await prepare(air);
@@ -132,9 +139,9 @@ export async function createRenderer(canvas: HTMLCanvasElement, signal: AbortSig
   let calls = 0;
 
   /** Has every material made ready at once, which the graphics card's driver works through in parallel. */
-  function prepare(what = scene) {
+  function prepare(what: THREE.Object3D = scene, where?: THREE.Scene) {
     renderer.setRenderTarget(evening); // they come out differently for the screen
-    const done = renderer.compileAsync(what, camera);
+    const done = renderer.compileAsync(what, camera, where);
     renderer.setRenderTarget(null);
     return done;
   }
@@ -146,7 +153,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, signal: AbortSig
       made.car.traverse((item) => item.layers.enable(LAYER.cars));
       garage[lane].set(car.id, made);
     }
-    made.wear(car.kit);
+    made.wear(car);
     return made;
   }
   /** Moves the shadows of stands, poles and trees along, in whole steps so that their edges stay put. */
@@ -179,9 +186,15 @@ export async function createRenderer(canvas: HTMLCanvasElement, signal: AbortSig
     const call = ++calls;
     const [model, foeModel] = await Promise.all([load(mine), load(theirs)]);
     if (signal.aborted || call !== calls) return;
+    // The others stay in the picture until these are ready to be drawn.
+    const [next, rival] = [park(mine, model, "mine"), park(theirs, foeModel, "theirs")];
+    for (const made of [next, rival]) {
+      await made.wreck.prepare();
+      await prepare(made.car, scene);
+      if (signal.aborted || call !== calls) return;
+    }
     scene.remove(supra.car, foeSupra.car);
-    supra = park(mine, model, "mine");
-    foeSupra = park(theirs, foeModel, "theirs");
+    [supra, foeSupra] = [next, rival];
     foeSupra.repaint(paint);
     scene.add(supra.car, foeSupra.car);
     dirty = true;
@@ -197,11 +210,12 @@ export async function createRenderer(canvas: HTMLCanvasElement, signal: AbortSig
   // The right stick of a controller looks around only for as long as it is pushed.
   const push = { x: 0, y: 0 },
     glance = { x: 0, y: 0 };
-  let seated = false;
+  let seated = false,
+    filming = false; // a replay, which has cameras of its own
   let staged = false;
   let drawn = 0;
   let still = ""; // how everything stood in the last picture
-  let current: Run | undefined;
+  let current: Passing | undefined;
   let moved = false; // this run's car has been driven from where it was put
   let chase = 0; // from the view of a parked car, 0, to the one from behind, 1
   let heading = 0; // the way the camera looks, which follows the car's
@@ -242,6 +256,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, signal: AbortSig
       const dx = e.clientX - grip.x,
         dy = e.clientY - grip.y;
       Object.assign(grip, { x: e.clientX, y: e.clientY });
+      if (filming && !seated) return;
       if (seated) {
         gaze.yaw = THREE.MathUtils.clamp(gaze.yaw + dx * 0.005, -TURN, TURN);
         gaze.pitch = THREE.MathUtils.clamp(gaze.pitch + dy * 0.004, TIP[0], TIP[1]);
@@ -260,7 +275,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, signal: AbortSig
     { signal },
   );
 
-  function draw(run: Run, { run: foe, offset }: Shown, cockpit: boolean, time: number, resting = false) {
+  function draw(run: Passing, { run: foe, offset }: Shown, cockpit: boolean, time: number, resting = false, film?: View) {
     const { vehicle } = run;
     if (pace.note(time, resting)) resize();
     if (run !== current) {
@@ -274,6 +289,8 @@ export async function createRenderer(canvas: HTMLCanvasElement, signal: AbortSig
     }
     moved ||= Math.abs(vehicle.speed) > 0.4 || run.phase !== "ready";
     const seconds = Math.min(0.05, Math.max(0, (time - drawn) / 1000));
+    filming = !!film;
+    if (film) dirty = true;
     chase = moved ? Math.min(1, chase + seconds * 1.1) : 0;
     for (const axis of ["x", "y"] as const) {
       if (glance[axis] === push[axis]) continue;
@@ -305,11 +322,17 @@ export async function createRenderer(canvas: HTMLCanvasElement, signal: AbortSig
     const { x, z, yaw } = vehicle;
     live(time / 1000, run, foe);
     // Most of what throws a shadow into the picture stands ahead.
-    shadeAround(x - Math.sin(yaw) * 40, z - Math.cos(yaw) * 40);
+    if (film) shadeAround(film.on.vehicle.x, film.on.vehicle.z);
+    else shadeAround(x - Math.sin(yaw) * 40, z - Math.cos(yaw) * 40);
     lightTree(run.light);
     lightBeams([run, foe]);
     supra.update(run, HERE, time, cockpit);
     foeSupra.update(foe, offset, time + 700, false);
+    const passing = seconds * (film?.pace ?? 1);
+    debris.shed(run, supra, passing);
+    debris.shed(foe, foeSupra, passing);
+    debris.fall(passing);
+    const shaken = jolt(run, seconds, !!film);
     smoky = smoke(run, HERE, time);
     smoky = foeSmoke(foe, offset, time) || smoky;
     mark(run, HERE);
@@ -367,23 +390,27 @@ export async function createRenderer(canvas: HTMLCanvasElement, signal: AbortSig
     // Keep the body centered when orbiting into a side or front view.
     const aim = THREE.MathUtils.lerp(THREE.MathUtils.lerp(-0.88, 0.19, portrait), -2.09, t) * behind;
     camera.lookAt(x + 1.5 * both * Math.cos(heading) + aim * Math.sin(heading), 0.85 + t * 0.15, z - 1.5 * both * Math.sin(heading) + aim * Math.cos(heading));
-    if (cockpit) {
+    if (film && !cockpit) {
+      if (film.aim(camera, seconds)) image.cut();
+    } else if (cockpit) {
       // To see behind, the driver leans out past the headrest: far to the right, less at the door.
       const look = THREE.MathUtils.clamp(gaze.yaw - glance.x * TURN, -TURN, TURN);
       const lean = THREE.MathUtils.smoothstep(Math.abs(look), 0.7, 2.3);
-      camera.position.set(look < 0 ? 0.27 : -0.1, 0, -0.1).multiplyScalar(lean).add(supra.eye);
+      camera.position.set(look < 0 ? 0.27 : -0.1, 0, -0.1).multiplyScalar(lean).add(supra.eye).add(shaken);
       supra.body.localToWorld(camera.position);
       camera.fov = 61 + Math.max(0, 1 - camera.aspect) * 21 + run.speed * 0.07;
       head.set(THREE.MathUtils.clamp(gaze.pitch - glance.y * 0.8, TIP[0], TIP[1]), look - 0.06 * portrait * (1 - t), 0);
       camera.quaternion.copy(supra.car.quaternion).multiply(supra.body.quaternion).multiply(turned.setFromEuler(head));
       supra.reflect(renderer, scene, staged);
     }
+    if (!film && !cockpit) camera.position.addScaledVector(shaken, 0.8);
     camera.updateProjectionMatrix();
     movers[0].now.copy(supra.car.matrixWorld);
     movers[1].now.copy(foeSupra.car.matrixWorld);
     image.render(scene, { sky: evening.texture, movers, seconds, air: smoky ? air : undefined });
   }
   function dispose() {
+    debris.dispose();
     image.dispose();
     observer.disconnect();
     const materials = new Set<THREE.Material>();
@@ -408,7 +435,8 @@ export async function createRenderer(canvas: HTMLCanvasElement, signal: AbortSig
     for (const car of parked) car.dispose();
     reflections.dispose();
     renderer.dispose();
+    renderer.forceContextLoss(); // the next one, at another time of day, gets a canvas of its own
   }
   signal.addEventListener("abort", dispose, { once: true });
-  return { draw, load, place, held: () => grip !== null || !!(push.x || push.y || glance.x || glance.y), look: (x: number, y: number) => void Object.assign(push, { x, y }) };
+  return { camera, draw, load, place, held: () => grip !== null || !!(push.x || push.y || glance.x || glance.y), look: (x: number, y: number) => void Object.assign(push, { x, y }) };
 }

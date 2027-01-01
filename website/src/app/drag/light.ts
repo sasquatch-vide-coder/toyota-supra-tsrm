@@ -4,7 +4,7 @@ import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
 // The light of the evening: one low sun with long shadows, a sky that reaches less of the ground under
 // roofs and beside walls, lamps, and haze that glows towards the sun.
 
-/** What reaches the ground from the low sun, matching the light traced onto the cars. */
+/** What reaches the ground from the low sun, matching the light traced onto the cars, or from whatever shines instead. */
 export const SUNLIGHT = new THREE.Color().setRGB(3.68, 2.28, 1.17);
 /** Towards the sun. */
 export const SUN = new THREE.Vector3(21, 15.75, -73.5).normalize();
@@ -13,39 +13,96 @@ export const SUN = new THREE.Vector3(21, 15.75, -73.5).normalize();
 export const LAYER = { still: 1, cars: 2, trees: 3 };
 
 const glsl = (v: THREE.Vector3) => `vec3(${v.toArray().map((n) => n.toFixed(5)).join(",")})`;
-export const AIR = `
+
+/** The light of an evening, of a night under floodlights, and of a day of rain. */
+export type Mood = "evening" | "night" | "rain";
+type Weather = {
+  sun: [number, number, number]; // the light that throws shadows
+  sky: string; // light from all round, more of it from above
+  bounce: string; // and what the ground throws back up
+  puffs: string; // light on smoke and spray
+  thick: number; // how much thicker the haze is
+  haze: string; // its color, c, along way
+  car: string; // what becomes of the light that was traced onto the cars, t
+  lamps: number; // how much more the lamps under the roofs count
+};
+const WEATHERS: Record<Mood, Weather> = {
+  evening: {
+    sun: [3.68, 2.28, 1.17], sky: "vec3(.30,.31,.36)", bounce: "vec3(.36,.24,.15)", puffs: "vec3(.27,.29,.35)", thick: 1, lamps: 1, car: "t",
+    // Gold towards the sun, dusky blue away from it.
+    haze: `float glow=max(dot(way,SUNWAY),0.), g2=glow*glow;
+      c=mix(vec3(.30,.29,.36),vec3(.86,.53,.29),g2*.8+.14*glow)+vec3(1.5,.86,.36)*(.5*pow(glow,14.)+.5*pow(glow,90.));`,
+  },
+  night: {
+    sun: [0.62, 0.66, 0.74], sky: "vec3(.018,.022,.036)", bounce: "vec3(.035,.033,.030)", puffs: "vec3(.34,.34,.34)", thick: 0.8, lamps: 2.6,
+    car: "dot(t,vec3(.3,.59,.11))*vec3(.085,.092,.11)",
+    haze: "c=mix(vec3(.030,.030,.036),vec3(.006,.008,.016),smoothstep(0.,.22,way.y));",
+  },
+  rain: {
+    sun: [0.34, 0.35, 0.37], sky: "vec3(.30,.32,.35)", bounce: "vec3(.10,.10,.10)", puffs: "vec3(.52,.55,.59)", thick: 4.2, lamps: 1.4,
+    car: "mix(t,vec3(dot(t,vec3(.3,.59,.11))),.92)*vec3(.92,.98,1.06)*.95",
+    haze: "c=mix(vec3(.40,.43,.47),vec3(.47,.50,.55),smoothstep(-.05,.3,way.y));",
+  },
+};
+let mood: Mood = "evening";
+/** What the world is being drawn in. It is part of every shader, so it is chosen before anything is made. */
+export const now = () => ({ mood, ...WEATHERS[mood] });
+
+const FIRST = 35, EVERY = 42, LAST = -847; // z of the floodlights along the strip
+export const LIGHTPOLES = { first: FIRST, every: EVERY };
+/** At night: what the floodlights along the strip shine on a place that faces some way. */
+const FLOODS = `
+vec3 floodAt(vec3 p,vec3 n){
+  float sum=0., near=floor((${FIRST.toFixed(1)}-p.z)/${EVERY.toFixed(1)}+.5);
+  for(int i=-1;i<=1;i++) for(int k=0;k<2;k++){
+    float s=k==0?-1.:1., z=${FIRST.toFixed(1)}-${EVERY.toFixed(1)}*clamp(near+float(i),0.,${Math.floor((FIRST - LAST) / EVERY).toFixed(1)});
+    vec3 d=vec3(3.5+s*9.55,13.2,z)-p; float far=dot(d,d); d/=sqrt(far);
+    // They are turned towards the track, and a little up it.
+    float beam=max(0.,dot(d,normalize(vec3(s*.42,.82,-.34))));
+    sum+=max(0.,.15+.85*dot(n,d))*beam*beam*560./(40.+far)*smoothstep(4200.,900.,far);
+  }
+  return sum*vec3(1.,.95,.86);
+}`;
+
+export let AIR = "";
+/** Turns to an evening, a night or rain. What was made before keeps the light it had. */
+export function turnTo(next: Mood) {
+  mood = next;
+  const { sun, haze, thick } = WEATHERS[mood];
+  SUNLIGHT.setRGB(...sun);
+  AIR = `
 const vec3 SUNWAY=${glsl(SUN)};
-// Haze near the ground: gold towards the sun, dusky blue away from it.
-vec3 haze(vec3 way){
-  float glow=max(dot(way,SUNWAY),0.), g2=glow*glow;
-  vec3 c=mix(vec3(.30,.29,.36),vec3(.86,.53,.29),g2*.8+.14*glow);
-  return c+vec3(1.5,.86,.36)*(.5*pow(glow,14.)+.5*pow(glow,90.));
-}
+vec3 haze(vec3 way){ vec3 c; ${haze} return c; }
 float veil(float distance_,float height,float rise){
   // Thinner with height, over both ends of the line of sight.
   float mean=exp(-max(0.,height)/55.)*(abs(rise)<.5?1.:(1.-exp(-clamp(rise,-300.,300.)/55.))/(rise/55.));
-  return 1.-exp(-distance_*clamp(mean,0.,1.5)*fogDensity);
+  return 1.-exp(-distance_*clamp(mean,0.,1.5)*fogDensity*${thick.toFixed(2)});
 }
 `;
+  THREE.ShaderChunk.fog_pars_fragment = "#ifdef USE_FOG\nuniform vec3 fogColor;\nuniform float fogDensity;\nvarying vec3 vFogWay;\n" + AIR + "\n#endif\n";
+}
+/** The light on a car, t, worked out from what was traced onto it in the evening. Needs the place and the way it faces in the world. */
+export const onCars = () => (mood === "night" ? FLOODS : "") + `\nvec3 nowOnCar(vec3 t,vec3 p,vec3 n,float open){ return ${now().car}${mood === "night" ? "+floodAt(p,n)*RECIPROCAL_PI*(.25+.75*open)" : ""}; }\n`;
 
 // Every material fades into the same haze.
 Object.assign(THREE.ShaderChunk, {
   fog_pars_vertex: "#ifdef USE_FOG\nvarying vec3 vFogWay;\n#endif\n",
   fog_vertex: "#ifdef USE_FOG\nvFogWay=(vec4(mvPosition.xyz,0.)*viewMatrix).xyz;\n#endif\n",
-  fog_pars_fragment: "#ifdef USE_FOG\nuniform vec3 fogColor;\nuniform float fogDensity;\nvarying vec3 vFogWay;\n" + AIR + "\n#endif\n",
   fog_fragment: `#ifdef USE_FOG
     float fogReach=length(vFogWay);
     gl_FragColor.rgb=mix(gl_FragColor.rgb,haze(vFogWay/fogReach),veil(fogReach,cameraPosition.y,vFogWay.y));
   #endif`,
 });
 
+turnTo("evening");
+
 // The part of the raceway with buildings, where it matters how much of the sky a place sees.
 const BOX = { x: [-48, 54], y: [-0.4, 13.6], z: [-150, 112] } as const;
 const CELLS = [84, 14, 216] as const;
 const WAYS = 56;
 
-/** Bits of shader a material adds: `vertexHead`, `facing` (sets objectNormal), `place` (sets transformed) and `shaded` (moves worldPosition, where the shadows are looked up) go in the vertex shader. */
-type Hooks = { key: string; uniforms?: Record<string, THREE.IUniform>; vertexHead?: string; facing?: string; place?: string; shaded?: string; head?: string; color?: string; rough?: string; normal?: string; light?: string; out?: string; cars?: boolean; lies?: "ground" | "plant" };
+/** Bits of shader a material adds: `vertexHead`, `facing` (sets objectNormal), `place` (sets transformed) and `shaded` (moves worldPosition, where the shadows are looked up) go in the vertex shader. `mirror` is how well it mirrors what stands on it, for the whole picture to add. */
+type Hooks = { key: string; uniforms?: Record<string, THREE.IUniform>; vertexHead?: string; facing?: string; place?: string; shaded?: string; head?: string; color?: string; rough?: string; normal?: string; light?: string; out?: string; mirror?: string; cars?: boolean; lies?: "ground" | "plant" };
 
 /**
  * What another place sees of the sky and the sun, in the stead of the raceway's box: `head` has the uniforms and
@@ -79,6 +136,7 @@ export function makeSite(noise: THREE.Texture, field?: Field) {
     clock: { value: 0 },
     cheer: { value: 0 }, // how excited the crowd is
   };
+  const weather = now(), dark = weather.mood === "night";
   const lamps: { at: THREE.Vector3; color: THREE.Color; reach: number }[] = [];
   const materials = new Set<THREE.MeshStandardMaterial>();
 
@@ -123,6 +181,8 @@ export function makeSite(noise: THREE.Texture, field?: Field) {
             vec3 slope=sign(det)*(dFdx(height)*r1+dFdy(height)*r2);
             return normalize(abs(det)*n-slope);
           }
+          ${dark ? FLOODS : ""}
+          #define ${weather.mood.toUpperCase()}
           ${hooks.head ?? ""}
           void main() {`,
         )
@@ -154,13 +214,14 @@ export function makeSite(noise: THREE.Texture, field?: Field) {
                 : ""
             }
           #endif
-          directLight.color=directionalLights[0].color*lit;
+          directLight.color=directionalLights[0].color*lit${dark ? "*(.04+.96*exp(-max(0.,abs(vSite.x-3.5)-15.)/14.))" : ""};
           ${hooks.light ?? ""}
           RE_Direct(directLight,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);
-          vec3 irradiance=(getIBLIrradiance(geometryNormal)+vec3(.30,.31,.36)*(.6+.4*siteNormal.y))*sky;
-          // Sunlight thrown back up by the ground.
-          irradiance+=vec3(.36,.24,.15)*(.5-.5*siteNormal.y)*(.25+.75*seen.a);
-          irradiance+=textureLod(lampLight,cell.xzy,0.).rgb*inside*(.75-.25*siteNormal.y);
+          vec3 irradiance=(getIBLIrradiance(geometryNormal)+${weather.sky}*(.6+.4*siteNormal.y))*sky;
+          // Light thrown back up by the ground.
+          irradiance+=${weather.bounce}*(.5-.5*siteNormal.y)*(.25+.75*seen.a);
+          irradiance+=textureLod(lampLight,cell.xzy,0.).rgb*inside*(.75-.25*siteNormal.y)*${weather.lamps.toFixed(1)};
+          ${dark ? "irradiance+=floodAt(vSite,siteNormal)*mix(.06,1.,smoothstep(.25,.8,seen.a));" : ""}
           float gleam=mix(sky,1.,.12);
           vec3 radiance=getIBLRadiance(geometryViewDir,geometryNormal,material.roughness)*gleam;
           vec3 clearcoatRadiance=vec3(0.);
@@ -170,7 +231,7 @@ export function makeSite(noise: THREE.Texture, field?: Field) {
           `,
         )
         .replace("#include <lights_fragment_maps>", "")
-        .replace("#include <opaque_fragment>", (hooks.out ?? "") + "\n#include <opaque_fragment>");
+        .replace("#include <opaque_fragment>", (hooks.out ?? "") + "\n#include <opaque_fragment>" + (hooks.mirror ? `\ngl_FragColor.a=1.-clamp(${hooks.mirror},0.,.98);` : ""));
     };
     return material;
   }

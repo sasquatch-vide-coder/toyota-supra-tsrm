@@ -22,7 +22,7 @@ website, so none of this is needed to run or deploy it.
 | `garage.py`, `mk3_garage.py`, `mk4_garage.py` | The cars for `/drag/garage`: panels on hinges, their linings, raised lamps |
 | `garage_parts.py` | What those share: door edges and jambs, fuel filler, load bay, straight cuts |
 | `bay.py`, `mk3_bay.py`, `mk4_bay.py` | Their engine bays with the 5M-GE, 7M-GTE and 2JZ-GTE, laid out from photos of unmodified cars |
-| `tires.py` | The drag radials, slicks and front runners in `<car>-tires.glb`, for the garage and the strip |
+| `tires.py` | The drag radials, slicks, front runners, track day tires and racing slicks in `<car>-tires.glb`, for the garage, the strip and the race track |
 | `pipes.cjs` | Copies the aftermarket tailpipes out of `<car>-tuned.glb` into `<car>-pipes.glb`, for the car that is driven |
 | `room.py` | The workshop it stands in; `profiles.json` holds the cars' outlines for its prints and neon |
 | `garage_bake.py` | Lights the workshop, and the car both shut and open |

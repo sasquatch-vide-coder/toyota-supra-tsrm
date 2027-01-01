@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Check, X } from "lucide-react";
 import type { CarId } from "../cars";
 import { dyno } from "../engine";
+import { circuitOf } from "../physics/setup";
 import { dollars } from "../purse";
 import { change, classFor, fittedTo, missing, partsFor, potential, tuned, type Levels, type Part, type Shelf, type Slot } from "../upgrades";
 import styles from "./garage.module.css";
@@ -11,9 +12,15 @@ const SHELVES: { name: string; slots: Slot[] }[] = [
   { name: "Air", slots: ["air", "intake", "exhaust"] },
   { name: "Engine", slots: ["swap", "engine", "cams", "cooling"] },
   { name: "Fuel", slots: ["fuel", "ecu"] },
-  { name: "Chassis", slots: ["tires", "suspension", "weight"] },
+  { name: "Tires", slots: ["tires", "brakes"] },
+  { name: "Chassis", slots: ["suspension", "diff", "weight"] },
 ];
 const power = (id: CarId, levels: Levels) => Math.round(dyno(tuned(id, levels).drive).power.hp);
+const cornering = (id: CarId, levels: Levels) => {
+  const [front, rear] = circuitOf(tuned(id, levels)).tires.map(({ grip, side = 1 }) => grip * side);
+  return Math.min(front, rear);
+};
+const fades = (id: CarId, level: number) => circuitOf(tuned(id, { brakes: level })).discs!.fade;
 const signed = (value: number, digits = 0) => (value < 0 ? "−" : "+") + Math.abs(value).toFixed(digits);
 
 /** Upgrades for the car in the garage: buy them, then swap them at will. */
@@ -66,6 +73,7 @@ export function Shop({ id, own, bank, onShow, onBuy, onFit, onClose }: {
             const gain = side * (power(id, other) - now);
             const quicker = side * (potential(id, other) - time);
             const first = on ? [] : missing(id, part, levels);
+            const corner = side * (cornering(id, other) - cornering(id, levels));
             const short = part.price - bank;
             return (
               <li key={part.id}>
@@ -77,7 +85,8 @@ export function Shop({ id, own, bank, onShow, onBuy, onFit, onClose }: {
                   ) : (
                     <strong>
                       {gain !== 0 && signed(gain) + " hp, "}
-                      {signed(quicker, 2)} s
+                      {part.slot === "brakes" ? `${fades(id, part.level)} °C before they fade` : signed(quicker, 2) + " s"}
+                      {Math.abs(corner) > 0.004 && `, ${signed(corner, 2)} g in corners`}
                     </strong>
                   )}
                 </div>

@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { BEAM, MIDDLE, START } from "./course";
 import { batch, box, decal, finish, mesh, paint, PI, rod, surface, type Point } from "./geometry";
 import { LAYER, type Site } from "./light";
-import type { Run } from "./simulation";
+import type { Passing } from "./driven";
 import type { Stuff } from "./stuff";
 
 /** The starting lights, between the lanes. */
@@ -142,7 +142,7 @@ export function startLights(scene: THREE.Scene, site: Site, stuff: Stuff, glow: 
         flare.opacity = i === active ? 0.6 : 0;
       }),
     /** The cars in the left and the right lane. */
-    lightBeams: (cars: Run[]) =>
+    lightBeams: (cars: Passing[]) =>
       cars.forEach((run, lane) => {
         const beam = Math.abs(run.vehicle.x - MIDDLE) < 7 ? run.vehicle.z - START : Infinity;
         const held = run.phase === "countdown" || run.phase === "green" || run.phase === "foul";

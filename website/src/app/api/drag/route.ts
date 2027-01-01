@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { PLAYER, ROOM, Rooms } from "@/app/drag/rooms";
+import { ANYONE, PLAYER, ROOM, Rooms } from "@/app/drag/rooms";
 
 // Multiplayer for the drag strip: GET is a player's seat in a room for as long as it stays open, and
 // POST is what they have to say. Works while the site runs as a single process, as it does.
@@ -22,7 +22,7 @@ export function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl;
   const room = searchParams.get("room") ?? "";
   const me = searchParams.get("me") ?? "";
-  if ((room !== "any" && !ROOM.test(room)) || !PLAYER.test(me)) return new Response(null, { status: 400 });
+  if ((!Object.values<string>(ANYONE).includes(room) && !ROOM.test(room)) || !PLAYER.test(me)) return new Response(null, { status: 400 });
   const from = address(request);
   const text = new TextEncoder();
   let end = () => {};

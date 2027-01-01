@@ -2,7 +2,7 @@ import type { Car } from "../cars";
 import { torqueAt } from "../engine";
 import { bound } from "../physics/contact";
 import { circuitOf } from "../physics/setup";
-import { RATED } from "../physics/tire";
+
 import { STEP, Vehicle } from "../physics/vehicle";
 import type { Phase } from "../simulation";
 import type { Circuit } from "./circuit";
@@ -10,11 +10,15 @@ import { Hands } from "./hands";
 
 const HOLD = 2.2; // most the clutch lets through once it is out, times the engine's best torque
 const IDLE = 850;
-const BEHIND = 14; // m from the start line to where a car waits
+const BEHIND = 14; // m from the start line to where the first car waits
+const ROW = 8; // m from one place on the grid to the next, which is on the other side of the road
 const LIMIT = 1.2; // m past the white line where a tire still counts as on the track
+const WARM = 42; // °C of the tires on the grid
 const MARK = 10; // m between the places where a lap's time is kept
 
-export type Lap = { time: number; sectors: number[]; clean: boolean };
+export const TRACED = 0.1; // s between the places a lap is remembered by
+
+export type Lap = { time: number; sectors: number[]; clean: boolean; path?: readonly number[] };
 /** Where the three parts of a lap end, m. */
 export const SECTORS = [1200, 2540];
 
@@ -38,13 +42,16 @@ export class Drive {
   best?: Lap;
   stuck = 0; // s it has been going nowhere, off the road
   wrong = 0; // s it has been going the wrong way
+  mending = 0; // s until the crew has the car fixed
   placed = 0; // how often it has been set down somewhere
-  readonly light = -1;
+  light = -1; // the last of the start lights to come on: three reds, and 3 once they are out
+  held = false; // on the grid until the start: the engine can rev, but the car stays put
   readonly vehicle: Vehicle;
   readonly marks: number[] = []; // time at each mark of this lap
   bestMarks: readonly number[] = [];
   angle?: number; // of the front wheels, rad, for a driver that needs no hands
   private readonly hands = new Hands();
+  private path: number[] = []; // where the car was on this lap: x, z, heading and wheel, every tenth of a second
   private stopped = 0;
   private armed = false;
   private since = 9; // s since the last change of gear
@@ -97,17 +104,23 @@ export class Drive {
     return this.lap && i >= 0 && best !== undefined ? this.marks[i] - best : undefined;
   }
 
-  /** Waits on the grid, behind the line. */
-  grid() {
-    this.put(this.circuit.total - BEHIND, 2.4);
+  /** Waits on the grid, behind the line and whoever starts further up. */
+  grid(place = 0) {
+    this.put(this.circuit.total - BEHIND - ROW * place, place % 2 ? -2.4 : 2.4);
+    this.vehicle.damage?.repair();
+    this.mending = 0;
     this.lap = 0;
     this.phase = "ready";
     this.begin();
-    for (const wheel of this.vehicle.wheels) wheel.temperature = RATED;
+    // Warm from the drive round to the grid, but not ready for the first corner.
+    for (const wheel of this.vehicle.wheels) Object.assign(wheel, { temperature: WARM, worn: 0, disc: 90 });
   }
-  /** Back in the middle of the road where it left it. The lap no longer counts. */
-  rescue() {
-    this.put(this.along, 0);
+  /** Back in the middle of the road where it left it, in one piece. The lap no longer counts. In a race the work takes time. */
+  rescue(along = this.along, off = 0, racing = false) {
+    const { damage } = this.vehicle;
+    this.mending = racing ? Math.max(this.mending, damage?.work ?? 0) : 0; // asking again makes them no quicker
+    damage?.repair();
+    this.put(along, off);
     this.clean = false;
   }
   private put(along: number, off: number) {
@@ -126,6 +139,7 @@ export class Drive {
     this.time = 0;
     this.sectors = [];
     this.marks.length = 0;
+    this.path = [];
     this.clean = true;
   }
 
@@ -148,10 +162,19 @@ export class Drive {
     }
   }
 
-  private step(dt: number) {
+  step(dt: number) {
     const { vehicle } = this;
     const { controls } = vehicle;
     const { speed } = vehicle;
+    if (this.held || this.mending > 0) {
+      this.mending = Math.max(0, this.mending - dt);
+      if (!this.held) this.time += dt;
+      this.throttle += (this.gas - this.throttle) * 11 * dt;
+      Object.assign(controls, { throttle: this.throttle, brake: 1 });
+      vehicle.clutch = 0;
+      vehicle.step(dt);
+      return;
+    }
     if (this.phase === "ready" && this.gas > 0.05) this.phase = "running";
     let { gas, brake } = this;
     // Holding the brake at a standstill, after letting it go once, backs up.
@@ -205,6 +228,15 @@ export class Drive {
     vehicle.steady = 0;
   }
 
+  private trace() {
+    const { path, vehicle: { x, z, yaw, velocity, turning, controls } } = this;
+    const late = this.time - (path.length / 4) * TRACED;
+    if (late < 0) return;
+    // Headings go on past a whole turn, so that none lies between two that are far apart.
+    const last = path.at(-2) ?? yaw, turned = yaw - turning[1] * late - last;
+    path.push(x - velocity[0] * late, z - velocity[2] * late, last + Math.atan2(Math.sin(turned), Math.cos(turned)), controls.steer);
+  }
+
   private find() {
     const spot = this.circuit.locate(this.vehicle.x, this.vehicle.z);
     if (!spot) return false;
@@ -230,7 +262,7 @@ export class Drive {
       const after = (this.along / Math.max(moved, 1e-6)) * dt;
       if (this.lap && this.sectors.length === SECTORS.length) {
         const time = this.time - after;
-        const lap = { time, sectors: [...this.sectors, time], clean: this.clean };
+        const lap = { time, sectors: [...this.sectors, time], clean: this.clean, path: this.path };
         this.last = lap;
         if (lap.clean && (!this.best || time < this.best.time)) {
           this.best = lap;
@@ -243,6 +275,8 @@ export class Drive {
     } else if (before < 30 && this.along > total - 30 && this.lap) this.clean = false; // back over the line
     if (this.sectors.length < SECTORS.length && before < SECTORS[this.sectors.length] && this.along >= SECTORS[this.sectors.length] && moved > 0 && moved < 12) this.sectors.push(this.time);
     while (this.marks.length <= this.along / MARK && this.marks.length < this.along / MARK + 1 && moved > 0) this.marks.push(this.time);
+
+    if (this.lap) this.trace();
 
     // All four wheels past the white line.
     let out = 0;

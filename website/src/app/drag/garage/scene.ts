@@ -13,18 +13,20 @@ const { clamp, damp, smoothstep } = THREE.MathUtils;
 export type Mark = { id: string; x: number; y: number; shown: boolean };
 export type Engine = { rpm: number; running: boolean };
 
-export async function createGarage(canvas: HTMLCanvasElement, signal: AbortSignal, spec: Car, fitted: Levels, onTap: (panel: PanelId) => void) {
+export async function createGarage(canvas: HTMLCanvasElement, signal: AbortSignal, spec: Car, onTap: (panel: PanelId) => void) {
+  let fitted = spec;
   // The aftermarket parts of a car are a file of their own, for when they are first needed, and so are its tires and each engine from another car.
-  const extras = ({ id }: Car, levels: Levels) => {
+  const PLAIN = new Set(["swap", "tires", "brakes", "diff"]);
+  const extras = ({ id }: Car, levels: Levels = {}) => {
     const engine = engineOf(id, levels);
     return [
-      ...(Object.entries(levels).some(([slot, level]) => slot !== "swap" && slot !== "tires" && level) ? [id + "-tuned"] : []),
+      ...(Object.entries(levels).some(([slot, level]) => !PLAIN.has(slot) && level) ? [id + "-tuned"] : []),
       ...(levels.tires ? [id + "-tires"] : []),
       ...(engine === id ? [] : [id + (engine === "mk3" ? "-7m" : "-2jz")]),
     ];
   };
   const load = (names: string[]) => Promise.all(names.map((name) => loadModel(name)));
-  const [parts, workshop, first] = await Promise.all([loadCar(spec), loadRoom(), load(extras(spec, fitted))]);
+  const [parts, workshop, first] = await Promise.all([loadCar(spec), loadRoom(), load(extras(spec, spec.kit))]);
   if (signal.aborted) return;
 
   const still = matchMedia("(prefers-reduced-motion: reduce)");
@@ -74,7 +76,7 @@ export async function createGarage(canvas: HTMLCanvasElement, signal: AbortSigna
 
   let exhibit = GARAGE[spec.id]!;
   let car = makeCar(spec, exhibit, parts, KEY, probe);
-  let here = new Map(extras(spec, fitted).map((name) => [name, Promise.resolve()]));
+  let here = new Map(extras(spec, spec.kit).map((name) => [name, Promise.resolve()]));
   first.forEach(({ scene }) => car.add(scene));
   car.fit(fitted);
   scene.add(car.group);
@@ -280,7 +282,7 @@ export async function createGarage(canvas: HTMLCanvasElement, signal: AbortSigna
     const spinning = engine.rpm > 0;
     if (spinning) {
       fan = (fan + engine.rpm * dt * 0.055) % (2 * Math.PI);
-      car.group.position.y = Math.sin(time * 0.071) * 0.00035;
+      car.group.position.y = Math.sin(time * 0.071) * 0.00035 - car.group.userData.low;
     }
     car.engine(engine.rpm, fan);
     const travelling = place(dt);
@@ -297,7 +299,7 @@ export async function createGarage(canvas: HTMLCanvasElement, signal: AbortSigna
     way = new THREE.Vector3();
   function marks(): Mark[] {
     camera.updateMatrixWorld();
-    const list = view === "engine" && open.has("hood") ? underHood(spec.id, worn).map(({ id, at }) => ({ id, at, on: "body", facing: undefined })) : panelIds(exhibit).map((id) => ({ id, ...exhibit.panels[id]! }));
+    const list = view === "engine" && open.has("hood") ? underHood(spec.id, worn.kit ?? {}).map(({ id, at }) => ({ id, at, on: "body", facing: undefined })) : panelIds(exhibit).map((id) => ({ id, ...exhibit.panels[id]! }));
     return list.map(({ id, at: point, on, facing }) => {
       const node = car.nodes[on];
       at.set(...point);
@@ -330,11 +332,11 @@ export async function createGarage(canvas: HTMLCanvasElement, signal: AbortSigna
   }
   /** Rolls another car in once it has loaded, its panels as open as the last one's and its engine off. Returns whether it did. */
   let wanted = 0;
-  async function swap(next: Car, levels: Levels) {
+  async function swap(next: Car) {
     const turn = ++wanted;
-    const [loaded, extra] = await Promise.all([loadCar(next), load(extras(next, levels))]);
+    const [loaded, extra] = await Promise.all([loadCar(next), load(extras(next, next.kit))]);
     if (signal.aborted || turn !== wanted) return false;
-    if (next !== spec) {
+    if (next.id !== spec.id) {
       engine.running = throttle = false;
       engine.rpm = 0;
     }
@@ -343,10 +345,10 @@ export async function createGarage(canvas: HTMLCanvasElement, signal: AbortSigna
     spec = next;
     exhibit = GARAGE[next.id]!;
     car = makeCar(spec, exhibit, loaded, KEY, probe);
-    here = new Map(extras(next, levels).map((name) => [name, Promise.resolve()]));
+    here = new Map(extras(next, next.kit).map((name) => [name, Promise.resolve()]));
     extra.forEach(({ scene }) => car.add(scene));
-    worn = fitted = levels;
-    car.fit(fitted);
+    worn = fitted = next;
+    car.fit(next);
     scene.add(car.group);
     room.lamp.value.set(...exhibit.beam);
     car.seated(view === "cabin");
@@ -356,7 +358,7 @@ export async function createGarage(canvas: HTMLCanvasElement, signal: AbortSigna
     return true;
   }
   /** Brings in the files that these parts are in, if they are not here yet. */
-  function stock(levels: Levels = { ...fitted, tires: 1, weight: 1 }) {
+  function stock(levels: Levels = { ...fitted.kit, tires: 1, weight: 1 }) {
     const mine = car;
     const files = here;
     return Promise.all(
@@ -383,13 +385,13 @@ export async function createGarage(canvas: HTMLCanvasElement, signal: AbortSigna
     );
   }
   /** Changes the parts on the car once they are here. */
-  async function fit(levels: Levels) {
-    fitted = levels;
+  async function fit(whole: Car) {
+    fitted = whole;
     const mine = car;
-    await stock(levels);
-    if (signal.aborted || mine !== car || fitted !== levels) return;
-    worn = levels;
-    car.fit(levels);
+    await stock(whole.kit);
+    if (signal.aborted || mine !== car || fitted !== whole) return;
+    worn = whole;
+    car.fit(whole);
     renderer.shadowMap.needsUpdate = true;
     dirty = true;
   }
@@ -400,6 +402,14 @@ export async function createGarage(canvas: HTMLCanvasElement, signal: AbortSigna
     marks,
     look,
     zoom,
+    /** Shows paint, wheels or ride height that are only being tried on. */
+    preview(whole: Car) {
+      if (whole.id !== spec.id) return;
+      fitted = worn = whole;
+      car.fit(whole);
+      renderer.shadowMap.needsUpdate = true;
+      dirty = true;
+    },
     turn,
     swap,
     stock,

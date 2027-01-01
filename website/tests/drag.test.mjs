@@ -8,14 +8,14 @@ import { build } from "esbuild";
 // Load the same TypeScript simulation as the browser, without requiring a DOM or a Next build.
 const { outputFiles } = await build({
   stdin: {
-    contents: 'export * from "./src/app/drag/simulation"; export { Driver, RIVALS, outcome } from "./src/app/drag/rival"; export { prize, balance, earn, spend } from "./src/app/drag/purse"; export { dyno } from "./src/app/drag/engine"; export { keep as remember } from "./src/app/drag/storage"; export * as UPGRADES from "./src/app/drag/upgrades"; export * as TIRES from "./src/app/drag/tires"; export * as DRESS from "./src/app/drag/dress"; export { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js"; export { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js"; export { Box3, Vector3 } from "three"; export { CARS } from "./src/app/drag/cars"; export * as GARAGE from "./src/app/drag/garage/parts"; export * as ONLINE from "./src/app/drag/online"; export { Rooms } from "./src/app/drag/rooms"; export * as COURSE from "./src/app/drag/course"; export * as PHYSICS from "./src/app/drag/physics/vehicle"; export { Pilot, Route } from "./src/app/drag/physics/pilot"; export { bound, collide } from "./src/app/drag/physics/contact"; export { setupOf } from "./src/app/drag/physics/setup"; export { ASPHALT, flat } from "./src/app/drag/physics/ground"; export { controller } from "./src/app/drag/gamepad"; export { makePace } from "./src/app/drag/pace"; export * as LAGUNA from "./src/app/drag/laguna-seca/circuit"; export * as WATCH from "./src/app/drag/laguna-seca/watch"; export { Drive } from "./src/app/drag/laguna-seca/drive"; export { Ace, paceOf } from "./src/app/drag/laguna-seca/ace";',
+    contents: 'export * from "./src/app/drag/simulation"; export { Driver, RIVALS, outcome } from "./src/app/drag/rival"; export { prize, balance, earn, spend } from "./src/app/drag/purse"; export { dyno } from "./src/app/drag/engine"; export { keep as remember } from "./src/app/drag/storage"; export * as UPGRADES from "./src/app/drag/upgrades"; export * as TIRES from "./src/app/drag/tires"; export * as DRESS from "./src/app/drag/dress"; export { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js"; export { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js"; export { Box3, Vector3 } from "three"; export { CARS } from "./src/app/drag/cars"; export * as GARAGE from "./src/app/drag/garage/parts"; export * as ONLINE from "./src/app/drag/online"; export { Rooms } from "./src/app/drag/rooms"; export * as COURSE from "./src/app/drag/course"; export * as PHYSICS from "./src/app/drag/physics/vehicle"; export { Pilot, Route } from "./src/app/drag/physics/pilot"; export { bound, collide } from "./src/app/drag/physics/contact"; export { setupOf } from "./src/app/drag/physics/setup"; export { ASPHALT, flat } from "./src/app/drag/physics/ground"; export { controller } from "./src/app/drag/gamepad"; export { makePace } from "./src/app/drag/pace"; export * as LAGUNA from "./src/app/drag/laguna-seca/circuit"; export * as WATCH from "./src/app/drag/laguna-seca/watch"; export { Drive } from "./src/app/drag/laguna-seca/drive"; export { Ace, paceOf, lanesOf } from "./src/app/drag/laguna-seca/ace"; export * as RACE from "./src/app/drag/laguna-seca/race"; export { matches, power } from "./src/app/drag/match"; export * as GHOST from "./src/app/drag/laguna-seca/ghost"; export { advised } from "./src/app/drag/laguna-seca/guide"; export * as TUNE from "./src/app/drag/tune"; export * as LOOK from "./src/app/drag/look"; export { myCar } from "./src/app/drag/mine"; export { circuitOf } from "./src/app/drag/physics/setup"; export { lapOf } from "./src/app/drag/laguna-seca/ace"; export * as TAPE from "./src/app/drag/tape"; export * as TIMES from "./src/app/drag/times"; export * as TRACK from "./src/app/drag/laguna-seca/online"; export * as DAMAGE from "./src/app/drag/physics/damage";',
     resolveDir: process.cwd(),
   },
   bundle: true,
   write: false,
   format: "esm",
 });
-const { Run, FINISH, MPH, COUNTDOWN, CARS, GARAGE, dyno, prize, balance, earn, Driver, RIVALS, outcome, spend, UPGRADES, TIRES, DRESS, GLTFLoader, MeshoptDecoder, Box3, Vector3, remember, ONLINE, Rooms, COURSE, PHYSICS, Pilot, Route, bound, collide, setupOf, ASPHALT, flat, controller, makePace, LAGUNA, WATCH, Drive, Ace, paceOf } = await import(
+const { Run, bestPass, FINISH, MPH, COUNTDOWN, CARS, GARAGE, dyno, prize, balance, earn, Driver, RIVALS, outcome, spend, UPGRADES, TIRES, DRESS, GLTFLoader, MeshoptDecoder, Box3, Vector3, remember, ONLINE, Rooms, COURSE, PHYSICS, Pilot, Route, bound, collide, setupOf, ASPHALT, flat, controller, makePace, LAGUNA, WATCH, Drive, Ace, paceOf, lanesOf, RACE, matches, power, advised, GHOST, TUNE, LOOK, myCar, circuitOf, lapOf, TAPE, TIMES, TRACK, DAMAGE } = await import(
   "data:text/javascript;base64," + Buffer.from(outputFiles[0].contents).toString("base64")
 );
 
@@ -241,8 +241,10 @@ test("only a win pays, and driving well pays more", () => {
 });
 
 const powerOf = (car) => dyno(car.drive).power.hp;
+// The best of everything for the strip: what comes after the slicks and the coilovers is for corners.
+const ROUND = (part) => (part.slot === "tires" && part.level > 2) || (part.slot === "suspension" && part.level > 1) || part.slot === "brakes";
 const everything = (id, swap = 0) =>
-  UPGRADES.partsFor(id, { swap }).reduce((levels, { slot, level }) => (slot === "swap" ? levels : { ...levels, [slot]: level }), swap ? { swap } : {});
+  UPGRADES.partsFor(id, { swap }).reduce((levels, part) => (part.slot === "swap" || ROUND(part) ? levels : { ...levels, [part.slot]: part.level }), swap ? { swap } : {});
 // Each car with each engine that goes in it.
 const BUILDS = [["mk2", 0, "mk2"], ["mk2", 1, "mk3"], ["mk2", 2, "mk4"], ["mk3", 0, "mk3"], ["mk3", 2, "mk4"], ["mk4", 0, "mk4"]];
 
@@ -254,10 +256,10 @@ test("every upgrade makes its car quicker, a bigger one more so, and all of them
     const stock = CARS[engine].drive;
     const fresh = tuned(id, { swap }).drive;
     const quickest = potential(id, all);
-    for (const part of partsFor(id, { swap }).filter(({ slot }) => slot !== "swap")) {
+    for (const part of partsFor(id, { swap }).filter((part) => part.slot !== "swap" && !ROUND(part))) {
       const before = { swap, ...part.needs, ...(part.level > 1 && { [part.slot]: part.level - 1 }) };
       const gain = potential(id, before) - potential(id, { ...before, [part.slot]: part.level });
-      assert.ok(gain > 0.02 && potential(id, before) > quickest + 1, id + " " + part.id + " " + gain);
+      assert.ok(gain > (part.slot === "diff" ? 0.005 : 0.02) && potential(id, before) > quickest + 1, id + " " + part.id + " " + gain);
     }
     const { torque, grip, mass } = tuned(id, all).drive;
     assert.ok(torque.every(([rpm], i) => !i || rpm > torque[i - 1][0]) && torque.at(-1)[0] === stock.redline);
@@ -336,7 +338,7 @@ test("the older engines take an intake that faces the front, and the 7M's stroke
 });
 
 test("a car races in the quickest class it can hold its own in", () => {
-  const { partsFor, classFor, classesFor, change, missing, rivalCar, potential } = UPGRADES;
+  const { partsFor, classFor, classesFor, change, missing, potential } = UPGRADES;
   for (const { id } of Object.values(CARS)) {
     const classes = classesFor(id);
     classes.forEach((league, i) => {
@@ -344,7 +346,7 @@ test("a car races in the quickest class it can hold its own in", () => {
       // Nothing on a rival's car that the shop would not fit.
       const parts = partsFor(id, league.rivals).filter(({ slot, level }) => league.rivals[slot] === level);
       assert.ok(parts.every((part) => !missing(id, part, league.rivals).length));
-      if (!i) return assert.equal(rivalCar(id, league), CARS[id]);
+      if (!i) return assert.equal(UPGRADES.tuned(id, league.rivals), CARS[id]);
       assert.ok(league.pays > classes[i - 1].pays);
       assert.ok(potential(id, league.rivals) < potential(id, classes[i - 1].rivals) - 0.4, id + league.name);
     });
@@ -419,7 +421,7 @@ test("every swappable piece in the models answers to a part in the shop", () => 
       }
     // All can be seen: some only by a change of colour, and the tires are a file of their own.
     for (const [, swap] of BUILDS.filter(([car]) => car === id))
-      for (const part of partsFor(id, { swap }).filter(({ id }) => !/tires|weight2|cams2|swap/.test(id))) {
+      for (const part of partsFor(id, { swap }).filter(({ id }) => !/tires|weight2|cams2|swap|diff|brakes|suspension2/.test(id))) {
         const look = (levels) => [...stock, ...extra].filter((name) => shows(name, levels)).join();
         assert.notEqual(look({ swap, ...part.needs, [part.slot]: part.level }), look({ swap, ...part.needs, [part.slot]: part.level - 1 }), id + swap + part.id);
       }
@@ -573,7 +575,7 @@ test("better tires go on the wheels, and the factory ones come back", async () =
     // Both models must have the factory rubber under the name that hides it.
     for (const { nodes } of [car, await unpack(id + "-garage")]) assert.ok(nodes.some(({ name }) => name === "wheel_tire"));
     const names = gltf.scenes[0].nodes.map((i) => gltf.nodes[i].name);
-    assert.deepEqual([...names].sort(), ["radial", "runner", "slick"]);
+    assert.deepEqual([...names].sort(), ["lap", "racer", "radial", "runner", "slick"]);
     assert.ok(names.every(isTire));
     const wheels = [-1.3, 1.3].map((z) => {
       const children = [item("wheel_tire"), item("wheel_alloy")];
@@ -583,7 +585,7 @@ test("better tires go on the wheels, and the factory ones come back", async () =
     mount(wheels, 2);
     assert.deepEqual(seen(), ["wheel_alloy,wheel_tire", "wheel_alloy,wheel_tire"]); // not loaded yet
     for (const name of names) hang(wheels, item(name));
-    for (const [level, looks] of [[1, ["wheel_alloy,wheel_tire", "radial,wheel_alloy"]], [2, ["runner,wheel_alloy", "slick,wheel_alloy"]], [undefined, ["wheel_alloy,wheel_tire", "wheel_alloy,wheel_tire"]]]) {
+    for (const [level, looks] of [[1, ["wheel_alloy,wheel_tire", "radial,wheel_alloy"]], [2, ["runner,wheel_alloy", "slick,wheel_alloy"]], [3, ["lap,wheel_alloy", "lap,wheel_alloy"]], [4, ["racer,wheel_alloy", "racer,wheel_alloy"]], [undefined, ["wheel_alloy,wheel_tire", "wheel_alloy,wheel_tire"]]]) {
       mount(wheels, level);
       assert.deepEqual(seen(), looks);
     }
@@ -729,6 +731,95 @@ test("nothing impossible is taken from another browser", () => {
   for (const bad of [{ speed: "9" }, { z: -5000 }, { steer: 3 }, { yaw: NaN }, { fault: 0.5 }, { rpm: 1e9 }, { gear: -1 }, { gear: 2.5 }, { gear: 9 }, { phase: "won" }, { at: null }])
     assert.equal(understood({ car: "mk3", run: { ...run, ...bad } }).run, undefined, JSON.stringify(bad));
   assert.deepEqual(understood({ car: "mk3", levels: { swap: 2, turbo: 3 } }).levels, { swap: 2, turbo: 3 });
+  // Settings no wrench could make, and paint that is no color.
+  const odd = understood({ car: "mk4", levels: { suspension: 1 }, tune: { final: 99, ride: 400, boost: 1.1, rear: NaN }, look: { paint: "url(x)", wheels: "gold", tint: 9 } });
+  assert.deepEqual(odd.tune, { ...TUNE.STANDARD, final: 1.25, ride: 45 });
+  assert.deepEqual(odd.look, LOOK.PLAIN);
+});
+
+test("parts for corners pay off on the circuit, and drag tires cost time there", () => {
+  const track = circuit();
+  const lap = (id, levels) => {
+    const car = UPGRADES.tuned(id, levels);
+    return lapOf(car, track, paceOf(car, track, 0.85));
+  };
+  for (const { id } of Object.values(CARS)) {
+    const stock = lap(id, {});
+    assert.ok(lap(id, { tires: 2 }) > stock + 3, id + " on drag slicks");
+    assert.ok(lap(id, { tires: 3 }) < stock - 1.5 && lap(id, { tires: 4 }) < lap(id, { tires: 3 }) - 1.5, id + " on track tires");
+    assert.ok(lap(id, { suspension: 2 }) < lap(id, { suspension: 1 }) && lap(id, { suspension: 1 }) < stock);
+    assert.ok(UPGRADES.potential(id, { tires: 2 }) < UPGRADES.potential(id, { tires: 4 }), "slicks made for the strip are quicker on it");
+  }
+});
+test("brakes fade when they are worked hard, and better ones do so later", () => {
+  const stops = (brakes) => {
+    const car = new PHYSICS.Vehicle(circuitOf(UPGRADES.tuned("mk4", { brakes })));
+    car.cornering = true;
+    const lengths = [];
+    for (let i = 0; i < 9; i++) {
+      car.place(0, 0, 0, 58);
+      car.gear = 5;
+      car.controls.brake = 1;
+      const from = car.z;
+      for (let k = 0; car.speed > 15 && k < 4000; k++) car.step(PHYSICS.STEP);
+      lengths.push(from - car.z);
+    }
+    return { lengths, hot: car.wheels[0].disc };
+  };
+  const [plain, big, race] = [0, 1, 2].map(stops);
+  assert.ok(plain.lengths.at(-1) > plain.lengths[0] * 1.12, plain.lengths.map(Math.round).join());
+  assert.ok(race.lengths.at(-1) < race.lengths[0] * 1.03, race.lengths.map(Math.round).join());
+  assert.ok(big.lengths.at(-1) < plain.lengths.at(-1) && plain.hot > big.hot && plain.hot < 1100, `${plain.hot} ${big.hot} ${big.lengths.at(-1)} ${plain.lengths.at(-1)}`);
+});
+test("tires start cold, warm up in a lap and wear down over a race", () => {
+  const track = circuit();
+  const drive = new Drive(CARS.mk4, track), ace = new Ace(drive, paceOf(CARS.mk4, track, 0.84));
+  const hold = () => drive.vehicle.wheels[0].warmth;
+  const cold = hold(), worn = [];
+  while (drive.lap < 4) {
+    const { lap } = drive;
+    ace.act();
+    drive.advance(1 / 60);
+    if (drive.lap > lap) worn.push(Math.max(...drive.vehicle.wheels.map((wheel) => wheel.worn)));
+  }
+  assert.ok(hold() > cold + 0.02, "warm tires hold better");
+  assert.ok(worn.every((share, i) => !i || share > worn[i - 1]) && worn.at(-1) > 0.03 && worn.at(-1) < 0.25, worn.join());
+  drive.grid();
+  assert.ok(drive.vehicle.wheels.every((wheel) => !wheel.worn));
+});
+test("settings do what they say, only with the parts for them", () => {
+  const { dialed, sound, STANDARD, dialsFor, unlocked, DIALS } = TUNE;
+  const stock = CARS.mk4;
+  assert.equal(dialed(stock, STANDARD), stock);
+  const of = (levels, tune) => dialed(UPGRADES.tuned("mk4", levels), sound({ ...STANDARD, ...tune }, levels));
+  assert.ok(Math.abs(power(of({ ecu: 1 }, { boost: 1.15 })) / power(of({ ecu: 1 }, {})) - 1.1) < 0.02);
+  assert.equal(power(of({}, { boost: 1.15 })), power(stock), "no more boost without a computer tune");
+  assert.ok(bestPass(of({ tires: 2 }, { rear: 14 })) < bestPass(of({ tires: 2 }, {})) - 0.03, "soft slicks launch harder");
+  assert.ok(bestPass(of({}, { final: 1.25, close: 1.06 })) !== bestPass(stock));
+  const low = circuitOf(of({ suspension: 1 }, { ride: 45 })), high = circuitOf(of({ suspension: 1 }, {}));
+  assert.ok(low.center.height < high.center.height - 0.04 && low.tires[0].grip > high.tires[0].grip);
+  const back = circuitOf(of({ brakes: 1 }, { bias: 0.6 }));
+  assert.ok(Math.abs(back.brakes[0] / (back.brakes[0] + back.brakes[1]) - 0.6) < 1e-9);
+  assert.ok(!dialsFor(CARS.mk2).some(({ key }) => key === "boost"), "nothing to turn up without a turbo");
+  for (const dial of DIALS) assert.ok(dial.least < STANDARD[dial.key] + 1e-9 && dial.most > STANDARD[dial.key] - 1e-9 && unlocked(dial, { brakes: 2, suspension: 2, ecu: 2 }));
+});
+test("paint and wheels are paid for once, and change nothing but the looks", () => {
+  const { bill, dressUp, wardrobe, PLAIN } = LOOK;
+  spend(balance());
+  earn(5000);
+  const before = myCar("mk3");
+  const wanted = { ...PLAIN, paint: "#113a9c", coat: "pearl", wheels: "mesh", tint: 2 };
+  assert.deepEqual(bill(wardrobe("mk3"), wanted).map(([, price]) => price), [1500, 2200, 250]);
+  assert.ok(dressUp("mk3", wanted));
+  assert.equal(balance(), 5000 - 3950);
+  assert.ok(!dressUp("mk3", { ...wanted, wheels: "deep" }) && wardrobe("mk3").look.wheels === "mesh", "no wheels on credit");
+  assert.ok(dressUp("mk3", { ...wanted, wheels: "stock" }) && dressUp("mk3", wanted));
+  assert.equal(balance(), 1050, "wheels that are paid for go on and off for nothing");
+  const after = myCar("mk3");
+  assert.equal(after.look.paint, "#113a9c");
+  assert.deepEqual(after.drive, before.drive);
+  remember("tsrm-mk3-look", "{}");
+  spend(balance());
 });
 
 test("a room seats two, starts them together and keeps a friend's seat for a while", () => {
@@ -741,14 +832,18 @@ test("a room seats two, starts them together and keeps a friend's seat for a whi
   };
   const [sam, kim] = [sit("ROOM", "sam"), sit("ROOM", "kim")];
   assert.equal(sit("ROOM", "eve").drop, "full");
-  assert.deepEqual(kim.heard[0], { room: "ROOM", race: 0, used: 0, foe: null, here: true });
+  assert.deepEqual(kim.heard[0], { room: "ROOM", race: 0, used: 0, foe: null, here: true, pole: false });
   rooms.say("ROOM", "sam", { ready: 5 });
-  assert.deepEqual(kim.heard.at(-1), { foe: { ready: 5 }, here: true });
+  assert.deepEqual(kim.heard.at(-1), { foe: { ready: 5 }, here: true, pole: false });
   assert.ok(!JSON.stringify(kim.heard).includes("sam"), "a player's key stays theirs");
   assert.equal(sam.starts().length, 0);
   rooms.say("ROOM", "kim", { ready: 8 });
   assert.equal(sam.starts().length, 1);
   assert.deepEqual(sam.starts(), kim.starts());
+  const front = ({ heard }) => heard.find(({ start }) => start).pole;
+  assert.notEqual(front(sam), front(kim), "only one starts in front");
+  rooms.say("ROOM", "kim", { ready: 8 });
+  assert.notEqual(sam.heard.at(-1).pole, front(sam), "and next time it is the other one");
   rooms.say("ROOM", "sam", { ready: 5 });
   assert.equal(sam.starts().length, 1, "the same word does not start two races");
   assert.equal(rooms.say("ROOM", "eve", {}), false);
@@ -776,7 +871,8 @@ test("a room seats two, starts them together and keeps a friend's seat for a whi
   rooms.leave(room, "b");
   assert.equal(a.heard.at(-1).foe, null);
   assert.equal(sit("any", "d").heard[0].room, room);
-  sit("X", "x");
+  const [e, g] = [sit("any-laguna", "e"), sit("any-laguna", "g")];
+  assert.ok(e.heard[0].room.startsWith("L") && e.heard[0].room === g.heard[0].room, "each track has its own rooms");
   assert.equal(sit("Y", "y").drop, "busy");
 });
 
@@ -886,7 +982,7 @@ test("after the finish the brakes stop the car well before the sand, and either 
 test("a rival warms its tires, stages, races and drives itself back", () => {
   for (const rival of Object.values(RIVALS)) {
     for (const [id, league] of [["mk2", 0], ["mk4", UPGRADES.classesFor("mk4").length - 1]]) {
-      const driver = new Driver(rival, UPGRADES.rivalCar(id, UPGRADES.classesFor(id)[league]), even, "water");
+      const driver = new Driver(rival, UPGRADES.tuned(id, UPGRADES.classesFor(id)[league].rivals), even, "water");
       let hottest = 0;
       for (let i = 0; i < 60 * 30 && !driver.staged; i++) driver.advance(1 / 60), (hottest = Math.max(hottest, driver.run.heat));
       assert.ok(driver.staged && hottest > 35, `${rival.name} ${id} ${hottest}`);
@@ -1146,6 +1242,175 @@ test("a crash at Laguna Seca never leaves the track's walls, whatever the car la
   assert.ok(hits > 100);
 });
 
+/** A race at Laguna Seca, with the player's car on the grid and dice that always fall the same way. */
+function grid(rules, levels = {}, id = "mk4", effort = 0.85) {
+  let state = 11;
+  const random = () => (state = (state * 16807) % 2147483647) / 2147483647;
+  const car = UPGRADES.tuned(id, levels);
+  const race = new RACE.Race(new Drive(car, circuit()), lanesOf(car, circuit(), effort), RACE.entrants(car, circuit(), rules), rules, RACE.purses(levels, id, rules), random);
+  race.ready = true;
+  const { player, me } = race;
+  return {
+    race, player, me,
+    /** Runs on until something is true, with the player's car driven well or by `drive`. */
+    go(until, drive = () => (me.look(race.racers, 1 / 60, 0, random, race.clock), me.ace.act()), limit = 600) {
+      let seconds = 0;
+      for (; !until() && seconds < limit; seconds += 1 / 60) {
+        if (race.phase === "racing") drive();
+        else if (race.phase === "grid") player.gas = 1;
+        race.advance(1 / 60);
+      }
+      assert.ok(seconds < limit, "it got there");
+    },
+  };
+}
+
+test("computer drivers bring different cars with about the player's power, that are about as quick", () => {
+  for (const [id, levels, models] of [
+    ["mk2", {}, 2], // no MK4 was ever this weak
+    ["mk2", { air: 1, exhaust: 1, turbo: 1 }, 3], ["mk2", everything("mk2", 2), 3],
+    ["mk3", {}, 3], ["mk3", UPGRADES.CLASSES[1].rivals, 3], ["mk3", { swap: 2 }, 3], ["mk3", everything("mk3"), 3],
+    ["mk4", {}, 3], ["mk4", UPGRADES.CLASSES[3].rivals, 3], ["mk4", everything("mk4"), 3],
+  ]) {
+    const mine = UPGRADES.tuned(id, levels);
+    const cars = matches(mine);
+    const time = UPGRADES.potential(id, levels);
+    assert.equal(cars.length, models, `${id} ${JSON.stringify(levels)}`);
+    assert.equal(new Set(cars.map((car) => car.id)).size, models, "each a different model");
+    assert.deepEqual(cars.at(-1), { ...mine, look: undefined });
+    for (const car of cars) {
+      assert.ok(Math.abs(power(car) / power(mine) - 1) < 0.065, `${power(car)} hp against ${power(mine)}`);
+      const pass = bestPass(car);
+      assert.ok(Math.abs(pass - time) < 0.2, `${id} ${JSON.stringify(levels)}: ${car.id} runs ${pass} against ${time}`);
+    }
+    const field = RACE.entrants(mine, circuit(), { rivals: 5, laps: 1, level: "regular" });
+    assert.equal(new Set(field.map(({ car }) => car.id)).size, models);
+    assert.notEqual(RACE.entrants(mine, circuit(), { rivals: 1, laps: 1, level: "regular" })[0].car.id, id, "a single opponent has another model");
+  }
+});
+
+test("who brakes when the racing line turns red gets round Laguna Seca without leaving the road", () => {
+  for (const car of [...Object.values(CARS), UPGRADES.tuned("mk4", UPGRADES.CLASSES[3].rivals)]) {
+    const drive = new Drive(car, circuit());
+    const pace = advised(car, circuit());
+    const ace = new Ace(drive, pace);
+    let seconds = 0;
+    for (; drive.lap < 2 && seconds < 400; seconds += 1 / 60) {
+      ace.act(); // for the steering
+      // The pedals go by the color of the line just ahead of the car, seen a moment late.
+      const at = Math.floor((drive.along + 4 + 0.25 * drive.speed) / circuit().step) % circuit().n;
+      const over = drive.speed / pace.speed[at] - 1;
+      drive.gas = over < 0.015 ? 1 : 0;
+      drive.brake = over > 0.08 ? 1 : 0;
+      drive.advance(1 / 60);
+    }
+    assert.ok(drive.lap === 2 && drive.last.clean, `${car.name} ${power(car)} hp, lap ${drive.lap}, clean ${drive.last?.clean}`);
+    assert.ok(drive.knock < 1 && drive.placed <= 1, `${car.name} ${power(car)} hp stays off the walls`);
+  }
+});
+
+test("the ghost drives the player's best lap once more, just as it was, after being kept in the browser", () => {
+  const drive = new Drive(CARS.mk3, circuit());
+  const ace = new Ace(drive, paceOf(CARS.mk3, circuit(), 0.8));
+  const been = [];
+  while (drive.lap < 3) {
+    ace.act();
+    drive.advance(1 / 60);
+    const { x, z, yaw, speed, controls } = drive.vehicle;
+    if (drive.lap === 2) been.push([drive.time, x, z, yaw, speed, controls.steer]);
+  }
+  const { last } = drive;
+  assert.ok(last.clean);
+  const saved = GHOST.written(last);
+  assert.ok(saved.length < 60000, `${saved.length} letters`);
+  const ghost = new GHOST.Ghost(CARS.mk3, circuit(), GHOST.read(saved));
+  let before;
+  for (const [time, x, z, yaw, speed, steer] of been) {
+    assert.ok(ghost.at(time));
+    const { vehicle } = ghost.drive;
+    assert.ok(Math.hypot(vehicle.x - x, vehicle.z - z) < 0.06, `${Math.hypot(vehicle.x - x, vehicle.z - z)} m off at ${time}`);
+    assert.ok(Math.abs(Math.sin(vehicle.yaw - yaw)) < 0.02 && Math.abs(vehicle.controls.steer - steer) < 0.1);
+    assert.ok(Math.abs(vehicle.speed - speed) < 1.5, `${vehicle.speed} m/s, not ${speed}`);
+    // (Its speed is the one over the map, without the hills.) It moves evenly, without a twitch from one place to the next.
+    const now = vehicle.speed;
+    if (before !== undefined) assert.ok(Math.abs(now - before) < 0.6, `${now - before} m/s at once`);
+    before = now;
+  }
+  assert.equal(ghost.at(last.time + 1), false, "and is gone once it is home");
+  for (const junk of [undefined, null, "", "{}", '{"time":90,"path":[1,2,3]}', '{"time":90,"path":"no"}', saved.replace("[", "[null,")]) assert.equal(GHOST.read(junk), undefined);
+});
+
+test("a race at Laguna Seca starts when the lights go out, and pays by place", () => {
+  const { race, player, me, go } = grid({ rivals: 3, laps: 1, level: "rookie" });
+  assert.equal(race.racers.length, 4);
+  assert.equal(race.order.indexOf(me), 3, "the player starts last");
+  race.advance(1);
+  assert.equal(race.phase, "grid", "nothing happens before the gas is touched");
+  const before = race.racers.map(({ progress }) => progress);
+  go(() => race.phase === "racing");
+  assert.ok(race.racers.every(({ drive }, i) => Math.abs(drive.along - circuit().total - before[i]) < 0.3), "nobody moves before the lights go out");
+  assert.ok(player.rpm > 4000, "but the engine revs");
+  go(() => race.phase === "over");
+  const { place, pay } = race.result;
+  assert.equal(place, race.order.indexOf(me) + 1);
+  assert.ok(player.best && Math.abs(player.best.time - me.laps[0]) < 12, "a clean lap in a race counts as one alone does");
+  assert.equal(pay.total, pay.lines.reduce((sum, [, amount]) => sum + amount, 0));
+  assert.ok(place > 2 || pay.total > 0);
+  go(() => race.racers.every(({ finished }) => finished));
+  const times = race.order.map(({ finished }) => finished);
+  assert.deepEqual(times, [...times].sort((a, b) => a - b));
+  const rules = { rivals: 5, laps: 3, level: "regular" };
+  const [first, second, third] = RACE.purses({}, "mk4", rules);
+  assert.ok(first > second && second > third && third > 0);
+  assert.equal(RACE.purses({}, "mk4", { ...rules, rivals: 1 }).length, 1);
+  assert.ok(RACE.purses({}, "mk4", { ...rules, level: "pro" })[0] > first && RACE.purses({}, "mk4", { ...rules, laps: 5 })[0] > first);
+  assert.ok(RACE.purses(UPGRADES.CLASSES[3].rivals, "mk4", rules)[0] > first, "a quicker class pays more");
+});
+
+test("computer drivers at Laguna Seca race cleanly, pass each other and get quicker with their level", () => {
+  const winner = {};
+  for (const [level, id, levels] of [["rookie", "mk4", {}], ["regular", "mk4", {}], ["pro", "mk4", {}], ["regular", "mk2", {}], ["pro", "mk3", UPGRADES.CLASSES[3].rivals]]) {
+    const { race, go } = grid({ rivals: 5, laps: 1, level }, levels, id);
+    let hardest = 0, passes = 0, last = "";
+    const { look } = race.me;
+    race.me.look = function (...all) {
+      for (const { drive } of race.racers) {
+        hardest = Math.max(hardest, drive.knock);
+        drive.knock = 0;
+      }
+      const now = race.order.map(({ name }) => name).join();
+      if (last && now !== last) passes++;
+      last = now;
+      return look.apply(this, all);
+    };
+    go(() => race.phase === "over");
+    go(() => race.racers.every(({ finished }) => finished));
+    assert.ok(hardest < 5, `${level} ${id}: a knock at ${hardest} m/s`);
+    assert.ok(passes > 0, `${level} ${id}: nobody passed`);
+    assert.ok(race.rivals.every(({ drive }) => drive.clean || drive.placed <= 2), `${level} ${id} stays on the road`);
+    winner[level + id + Object.keys(levels).length] = Math.min(...race.rivals.map(({ finished }) => finished));
+  }
+  assert.ok(winner.rookiemk40 > winner.regularmk40 + 2 && winner.regularmk40 > winner.promk40 + 2, JSON.stringify(winner));
+});
+
+test("computer drivers get round a car that stands in the road, and nobody gains by driving across the country", () => {
+  const { race, player, me, go } = grid({ rivals: 5, laps: 1, level: "regular" });
+  // The player stops on the fast line, a little way up the road.
+  go(() => race.clock > 60, () => {
+    if (race.clock < 12) return me.ace.act();
+    Object.assign(player, { gas: 0, brake: 1 });
+  });
+  assert.ok(player.speed < 0.1);
+  assert.ok(race.rivals.every(({ progress }) => progress > me.progress + 300), "they are all past");
+  const before = me.progress;
+  // Over to a part of the lap that is a mile further on.
+  const { x, z, yaw } = circuit().place(before + 1600);
+  player.vehicle.place(x, z, yaw);
+  race.advance(0.1);
+  assert.ok(Math.abs(me.progress - before) < 5 && race.cut > 0, `${me.progress - before} m gained`);
+  assert.ok(Math.hypot(player.vehicle.x - x, player.vehicle.z - z) > 100);
+});
+
 test("a manual gearbox changes when it is told to, but never into a gear that would burst the engine", () => {
   const drive = new Drive(CARS.mk4, circuit());
   drive.manual = true;
@@ -1278,7 +1543,7 @@ test("one button brakes in steady presses, never with flickering brake lights, o
     const home = presses(back, 90, () => back.returned || back.advance(1 / 60));
     assert.ok(home <= 14, `${car.name} home ${home}`);
   }
-  const driver = new Driver(RIVALS.dale, UPGRADES.rivalCar("mk2", UPGRADES.classesFor("mk2")[0]), even, "water");
+  const driver = new Driver(RIVALS.dale, UPGRADES.tuned("mk2", UPGRADES.classesFor("mk2")[0].rivals), even, "water");
   assert.ok(presses(driver.run, 25, () => driver.advance(1 / 60)) <= 4 && driver.staged);
 });
 
@@ -1379,4 +1644,297 @@ test("the picture quality follows a slow graphics card and nothing else", () => 
   assert.equal(watch(makePace(4), 30, () => 33.3), 0, "a display that shows no more pictures is no reason to blur them");
   assert.equal(watch(makePace(4), 60, () => 90), 0);
   assert.equal(watch(makePace(4), 60, (level) => 100 - level * 15), 4);
+});
+
+test("rain takes grip, racing slicks most of all, and a careful driver still gets round", () => {
+  const dry = circuit(), wet = LAGUNA.soaked(dry);
+  const lap = (levels, track) => {
+    const car = UPGRADES.tuned("mk4", levels);
+    return lapOf(car, track, paceOf(car, track, 0.85));
+  };
+  assert.ok(lap({}, wet) > lap({}, dry) + 5, "slower in the rain");
+  assert.ok(lap({ tires: 4 }, dry) < lap({}, dry) && lap({ tires: 4 }, wet) > lap({}, wet) + 3, "slicks are for dry days");
+  for (const car of Object.values(CARS)) {
+    const drive = new Drive(car, wet);
+    const ace = new Ace(drive, paceOf(car, wet, 0.72));
+    for (let i = 0; i < 60 * 500 && drive.lap < 2; i++) {
+      ace.act();
+      drive.advance(1 / 60);
+    }
+    assert.ok(drive.last?.clean && drive.placed <= 1, `${car.name} stays on the wet road`);
+  }
+});
+
+test("a replay shows the cars where they were", () => {
+  const drive = new Drive(CARS.mk3, circuit());
+  const ace = new Ace(drive, paceOf(CARS.mk3, circuit(), 0.8));
+  const tape = new TAPE.Tape([drive]);
+  const been = [];
+  for (let i = 1; i <= 144 * 40; i++) {
+    ace.act();
+    drive.advance(1 / 144);
+    tape.note(1 / 144);
+    been.push([i / 144, ...drive.vehicle.position, drive.vehicle.yaw, drive.rpm, drive.gear]);
+  }
+  assert.ok(Math.abs(tape.length - 40) < 0.1);
+  const cast = tape.cast();
+  let worst = 0;
+  for (const [at, x, y, z, yaw] of been.filter(([at]) => at > tape.from && at < tape.to)) {
+    tape.show(at, cast);
+    const { position, yaw: turned } = cast[0].vehicle;
+    worst = Math.max(worst, Math.hypot(position[0] - x, position[1] - y, position[2] - z));
+    assert.ok(Math.abs(Math.sin(turned - yaw)) < 0.03);
+  }
+  assert.ok(worst < 0.08, `${worst} m off`);
+});
+
+test("the leaderboard only takes times that the car could have driven", () => {
+  const car = CARS.mk4, track = circuit();
+  const drive = new Drive(car, track);
+  const ace = new Ace(drive, paceOf(car, track, 0.84));
+  while (!drive.last) {
+    ace.act();
+    drive.advance(1 / 120);
+  }
+  const { time, path, clean } = drive.last;
+  assert.ok(clean);
+  const entry = { course: "laguna-seca", time, name: "Rosa", setup: { car: "mk4", levels: {} }, path: GHOST.packed({ time, path }) };
+  const taken = TIMES.judged(entry, track);
+  assert.deepEqual([taken.league, taken.car, taken.hp, taken.name], ["Stock", "mk4", power(car), "Rosa"]);
+  for (const [what, lie] of Object.entries({
+    quicker: { time: time * 0.6 }, unnamed: { name: " <> " }, unproven: { path: undefined }, "half a lap": { path: entry.path.slice(0, entry.path.length >> 3 << 2) },
+    elsewhere: { path: entry.path.map((v, i) => (i % 4 ? v : v + 4000)) }, "another course": { course: "nowhere" }, "no number": { time: "90" },
+  })) assert.equal(TIMES.judged({ ...entry, ...lie }, track), undefined, what);
+  for (const junk of [undefined, null, 5, [], {}]) assert.equal(TIMES.judged(junk, track), undefined);
+  const pass = { course: "quarter-mile", name: "Rosa", setup: entry.setup };
+  assert.ok(TIMES.judged({ ...pass, time: bestPass(car) }));
+  assert.equal(TIMES.judged({ ...pass, time: bestPass(car) * 0.85 }), undefined);
+});
+
+test("two players at Laguna Seca see the same race and the same winner, over a slow line too", () => {
+  const track = circuit(), id = 1234567;
+  const side = (mine, theirs, effort, place) => {
+    const me = new Drive(CARS[mine], track), other = new TRACK.Other(CARS[theirs], track);
+    const race = new RACE.Race(me, lanesOf(CARS[mine], track, effort), [{ name: "Kim", car: CARS[theirs], lanes: lanesOf(CARS[theirs], track, 0.6), other }], { rivals: 1, laps: 1, level: "pro" }, [1000], () => 0.5, { place, dark: TRACK.darkness(id) });
+    race.ready = true;
+    other.start(id);
+    return { me, other, race, car: mine, inbox: [], away: [] };
+  };
+  const a = side("mk4", "mk3", 0.84, 0), b = side("mk3", "mk4", 0.8, 1);
+  a.race.go();
+  for (let i = 0, t = 0; t < 300 && !(a.race.result && b.race.result); t = ++i / 60) {
+    if (i === 12) b.race.go(); // heard of the start later
+    for (const [one, two] of [[a, b], [b, a]]) {
+      while (one.inbox[0]?.at <= t) one.other.hear(TRACK.heard(JSON.parse(one.inbox.shift().said)).run);
+      for (let k = 0; k < 2; k++) {
+        if (one.race.phase === "racing") one.race.me.ace.act();
+        one.race.advance(1 / 120);
+      }
+      one.other.show(1 / 60);
+      if (one.race.phase === "racing" && two.race.phase === "racing") one.away.push(Math.hypot(one.other.seen.vehicle.x - two.me.vehicle.x, one.other.seen.vehicle.z - two.me.vehicle.z));
+      if (i % 6) continue;
+      const said = JSON.stringify({ name: "Kim", car: one.car, levels: {}, ready: 0, wet: false, laps: 1, chosen: 1, run: TRACK.report(one.me, id, one.race.since, one.race.me.laps, one.race.me.finished) });
+      assert.ok(said.length < 1400, "leaves room for paint and parts");
+      two.inbox.push({ at: t + 0.15, said });
+    }
+  }
+  assert.deepEqual([a.race.result?.place, b.race.result?.place], [1, 2]);
+  assert.ok(Math.abs(b.race.rivals[0].finished - a.race.me.finished) < 0.05);
+  for (const { away } of [a, b]) assert.ok(away.sort((x, y) => x - y)[Math.floor(away.length * 0.95)] < 20, "about where they are");
+  // Who goes silent is gone, and junk is not believed.
+  a.other.start(id + 1);
+  for (let i = 0; i < 11; i++) a.other.step(1);
+  assert.ok(a.other.gone);
+  const run = TRACK.report(b.me, id, 1, []);
+  const said = (more) => TRACK.heard({ name: "Kim", car: "mk3", levels: {}, wet: false, laps: 3, chosen: 1, run: { ...run, ...more } })?.run;
+  assert.ok(said({}));
+  for (const lie of [{ p: [1, 2] }, { p: [1e9, 0, 0] }, { q: [0, 0, 0, 0] }, { v: [NaN, 0, 0] }, { laps: [3] }, { phase: "won" }, { engine: [1e6, 1, 0, 0, 0] }]) assert.equal(said(lie), undefined, JSON.stringify(lie));
+  // The later choice of weather and laps counts, and both agree on whose that is.
+  for (const [x, y] of [[{ wet: true, laps: 3, chosen: 5 }, { wet: false, laps: 3, chosen: 9 }], [{ wet: true, laps: 3, chosen: 0 }, { wet: false, laps: 5, chosen: 0 }], [{ wet: false, laps: 3, chosen: 0 }, { wet: false, laps: 5, chosen: 0 }]]) assert.notEqual(TRACK.yields(x, y), TRACK.yields(y, x));
+});
+
+/** A car that can be damaged. */
+function soft(id = "mk4") {
+  const vehicle = new PHYSICS.Vehicle(circuitOf(CARS[id]));
+  vehicle.breakable(true);
+  return vehicle;
+}
+const motion = ({ setup, velocity: [x, y, z], turning }) => (setup.mass * (x * x + y * y + z * z) + setup.inertia[1] * turning[1] ** 2) / 2;
+const nose = ({ damage }) => Math.max(...Array.from({ length: DAMAGE.POINTS }, (_, i) => (DAMAGE.OUTLINE.z[i] < -2 ? damage.depth(i) : 0)));
+/** Drives a car straight into a wall. */
+function wreck(mph, vehicle = soft(), wall = [-50, -4, 50, -4]) {
+  vehicle.place(0, 0, 0, mph / MPH);
+  settle(vehicle, 0.6, () => bound(vehicle, [wall]));
+  return vehicle;
+}
+
+test("a car is crushed in a crash about as far as a real one, and the harder the more breaks", () => {
+  const [touch, slow, usual, hard] = [2, 15, 30, 60].map((mph) => wreck(mph));
+  assert.ok(nose(touch) < 0.02 && touch.damage.glass.every((v) => !v), "a touch does next to nothing");
+  assert.ok(nose(slow) > 0.15 && nose(slow) < 0.4, `${nose(slow)} m at 15 mph`);
+  assert.ok(nose(usual) > 0.45 && nose(usual) < 0.75, `${nose(usual)} m at 30 mph`);
+  assert.ok(nose(hard) > 0.9 && nose(hard) < 1.5, `${nose(hard)} m at 60 mph`);
+  const moving = (usual.setup.mass * (30 / MPH) ** 2) / 2;
+  assert.ok(usual.damage.energy > moving * 0.85 && usual.damage.energy < moving * 1.15, "the speed went into the metal");
+  assert.ok(usual.damage.dead && usual.damage.glass[0] > 0.2, "no engine runs on after 30 mph into concrete");
+  const less = wreck(25);
+  assert.ok(!less.damage.dead && less.damage.power < 0.9 && less.damage.power > 0.3, "a little slower it limps on");
+  assert.ok(!slow.damage.dead && slow.damage.power > 0.95);
+  // At motorway speed the cabin gives way too.
+  const worst = wreck(80), dash = (car) => Math.hypot(...car.damage.at(0, -0.6));
+  assert.ok(nose(worst) > nose(hard) + 0.2 && nose(worst) < 1.9, `${nose(worst)} m at 80 mph`);
+  assert.ok(dash(worst) > dash(hard) + 0.1, `the dash goes ${dash(worst)} m back`);
+  const back = (mph) => wreck(-mph, soft(), [-50, 4, 50, 4]).damage.glass[3];
+  assert.ok(!back(15) && back(35), "the rear window survives a slow bump");
+  assert.ok(hard.damage.dead && hard.damage.crippled && hard.wheels[0].flat && hard.wheels[1].flat);
+  assert.ok(hard.damage.work > slow.damage.work);
+  assert.ok(nose(wreck(30, soft(), [-50, -4, 50, -4, true])) < nose(usual) - 0.05, "tires are softer than concrete");
+  // The end of a wall goes in like a post, and stops the car too.
+  assert.ok(wreck(30, soft(), [0, -4, 0, -40]).z > -3);
+});
+
+test("two cars that crash crush each other, and none of it comes from nowhere", () => {
+  for (const [name, ahead, aside] of [["head on", 13.4, 0], ["offset", 18, 1], ["from behind", -15, 0.3]]) {
+    const [a, b] = [soft("mk4"), soft("mk2")];
+    a.place(0, 4, 0, ahead > 0 ? ahead : 30);
+    b.place(aside, -4, ahead > 0 ? Math.PI : 0, Math.abs(ahead));
+    const before = motion(a) + motion(b);
+    for (let i = 0; i < 1.2 / PHYSICS.STEP; i++) {
+      a.step(PHYSICS.STEP);
+      b.step(PHYSICS.STEP);
+      const now = motion(a) + motion(b);
+      collide(a, b);
+      assert.ok(motion(a) + motion(b) < now + before * 0.002, name + " gains nothing");
+    }
+    assert.ok(a.damage.energy > 20e3 && b.damage.energy > 20e3, name);
+    assert.ok(a.damage.energy + b.damage.energy < before, name);
+  }
+});
+
+test("damage changes how a car drives, and a repair makes it as good as new", () => {
+  const after = (break_, seconds = 4) => {
+    const vehicle = soft();
+    vehicle.place(0, 0, 0, 30);
+    vehicle.damage.energy = 1;
+    break_(vehicle);
+    vehicle.controls.throttle = 1;
+    settle(vehicle, seconds);
+    return vehicle;
+  };
+  const sound = after(() => {});
+  assert.ok(Math.abs(sound.x) < 0.5);
+  assert.ok(after(({ wheels }) => (wheels[0].toe = -0.06)).x > 1, "a bent wheel pulls to one side");
+  assert.ok(after(({ wheels }) => (wheels[2].flat = 1)).speed < sound.speed - 0.5, "a flat tire slows it down");
+  assert.ok(after(({ wheels }) => (wheels[1].gone = 1)).position[1] < sound.position[1] - 0.02, "it hangs down where a wheel is gone");
+  assert.ok(after(({ damage }) => (damage.dead = 1)).speed < 30, "a dead engine pulls no more");
+  // Without coolant it overheats, loses power and stops in the end.
+  const hot = after(({ damage }) => (damage.coolant = 0), 12);
+  assert.ok(hot.damage.heat > 118 && hot.damage.power < 1);
+  const vehicle = wreck(60);
+  vehicle.damage.repair();
+  assert.ok(vehicle.damage.sound && !vehicle.damage.crippled && !vehicle.damage.work);
+  assert.ok(vehicle.wheels.every(({ toe, flat, gone, bent, rubs }) => !toe && !flat && !gone && !bent && !rubs));
+});
+
+test("with crash damage off nothing breaks and the walls work as they did", () => {
+  const plain = new PHYSICS.Vehicle(circuitOf(CARS.mk4)), other = new PHYSICS.Vehicle(circuitOf(CARS.mk4));
+  other.breakable(true);
+  other.breakable(false);
+  for (const vehicle of [plain, other]) wreck(60, vehicle);
+  assert.equal(plain.damage, undefined);
+  assert.equal(other.damage, undefined);
+  assert.deepEqual(other.position, plain.position);
+  assert.deepEqual(other.velocity, plain.velocity);
+  assert.ok(plain.wheels.every(({ flat, gone }) => !flat && !gone));
+});
+
+test("a damaged car never leaves Laguna Seca's walls, and being put back on the road repairs it", () => {
+  const track = circuit();
+  const crosses = ([px, pz], [qx, qz], [ax, az, bx, bz]) => {
+    const side = (x1, z1, x2, z2, x, z) => (x2 - x1) * (z - z1) - (z2 - z1) * (x - x1);
+    return side(px, pz, qx, qz, ax, az) * side(px, pz, qx, qz, bx, bz) < 0 && side(ax, az, bx, bz, px, pz) * side(ax, az, bx, bz, qx, qz) < 0;
+  };
+  let wrecks = 0;
+  for (let s = 0; s < track.total; s += 75)
+    for (const [way, speed] of [[-0.6, 45], [0.6, 45], [s % 2 ? 1.4 : -1.4, 62]]) {
+      const drive = new Drive(CARS.mk4, track);
+      drive.vehicle.breakable(true);
+      const { x, z, yaw } = track.place(s, 0);
+      drive.vehicle.place(x, z, yaw + way, speed);
+      Object.assign(drive, { phase: "running", gas: 1 });
+      let before = [x, z];
+      for (let i = 0; i < 180; i++) {
+        drive.advance(1 / 60);
+        const now = [drive.vehicle.x, drive.vehicle.z];
+        assert.ok(Number.isFinite(now[0] + now[1] + drive.vehicle.position[1]), `at ${s}`);
+        assert.ok(!track.wallsNear(...now).some((wall) => crosses(before, now, wall)), `through the wall at ${s}, ${way}`);
+        before = now;
+      }
+      assert.equal(drive.placed, 1);
+      if (!drive.vehicle.damage.crippled) continue;
+      wrecks++;
+      drive.rescue();
+      assert.ok(drive.vehicle.damage.sound && !drive.mending);
+    }
+  assert.ok(wrecks > 20, `${wrecks} wrecks`);
+});
+
+test("computer drivers have a wreck fixed and finish the race", () => {
+  const { race, player, go } = grid({ rivals: 2, laps: 1, level: "rookie" });
+  for (const { drive } of race.racers) drive.vehicle.breakable(true);
+  go(() => race.phase === "racing" && race.clock > 12);
+  const { drive } = race.rivals[0];
+  drive.vehicle.damage.unpack(wreck(60).damage.pack());
+  assert.ok(drive.vehicle.damage.crippled);
+  const placed = drive.placed;
+  go(() => drive.placed > placed);
+  assert.ok(drive.mending > 3 && drive.vehicle.damage.sound, "the work takes time in a race");
+  const at = drive.along;
+  go(() => drive.mending < 0.5);
+  assert.ok(Math.abs(drive.along - at) < 1);
+  go(() => race.racers.every(({ finished }) => finished));
+  assert.ok(race.rivals[0].finished > race.rivals[1].finished && player.vehicle.damage);
+});
+
+test("a replay shows a crash, and another player sees the same dents", () => {
+  const drive = new Drive(CARS.mk4, circuit());
+  drive.vehicle.breakable(true);
+  const tape = new TAPE.Tape([drive]);
+  for (let i = 0; i < 180; i++) {
+    if (i === 60) drive.vehicle.damage.unpack(wreck(40).damage.pack());
+    drive.advance(1 / 60);
+    tape.note(1 / 60);
+  }
+  const cast = tape.cast(), seen = () => cast[0].vehicle.damage;
+  tape.show(0.5, cast);
+  assert.ok(seen().sound);
+  tape.show(2.5, cast);
+  assert.ok(Math.abs(nose(cast[0].vehicle) - nose(drive.vehicle)) < 0.01 && seen().glass[0] > 0);
+  tape.show(0.5, cast);
+  assert.ok(seen().sound, "and back again");
+
+  const said = drive.vehicle.damage.write(), other = soft();
+  assert.ok(said.length < 200 && DAMAGE.readable(said));
+  other.damage.hear(said);
+  for (let i = 0; i < DAMAGE.POINTS; i++) assert.ok(Math.abs(other.damage.depth(i) - drive.vehicle.damage.depth(i)) < 0.04);
+  assert.deepEqual(other.wheels.map(({ flat, gone }) => [flat, gone]), drive.vehicle.wheels.map(({ flat, gone }) => [flat, gone]));
+  for (const junk of [undefined, 5, "", said + "A", said.slice(1), said.replace(/.$/, "<")]) assert.ok(!DAMAGE.readable(junk));
+  other.damage.hear(undefined);
+  assert.ok(other.damage.sound, "nothing said means nothing wrong");
+
+  // The same over the line, at Laguna Seca and on the strip.
+  const track = circuit(), them = new TRACK.Other(CARS.mk4, track);
+  them.drive.vehicle.breakable(true);
+  them.start(7);
+  const tell = (race, at) => TRACK.heard(JSON.parse(JSON.stringify({ name: "Kim", car: "mk4", levels: {}, wet: false, laps: 1, chosen: 1, crash: true, run: TRACK.report(drive, race, at, [], 0) })));
+  assert.equal(tell(7, 1).crash, true);
+  them.hear(tell(7, 1).run);
+  them.step(1 / 60);
+  them.show(1 / 60);
+  assert.ok(Math.abs(nose(them.seen.vehicle) - nose(drive.vehicle)) < 0.05, "their dents are shown");
+  drive.rescue();
+  them.hear(tell(7, 1.1).run);
+  them.step(1 / 60);
+  them.show(1 / 60);
+  assert.ok(them.seen.vehicle.damage.sound, "and so is the repair");
 });

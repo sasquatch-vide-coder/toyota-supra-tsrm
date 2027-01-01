@@ -9,10 +9,13 @@ type Seat = {
   used: unknown; // the last "ready" that started a race
   since: number; // when the line was made or lost, ms
 };
-type Room = { code: string; open: boolean; race: number; seats: Seat[] };
+type Room = { code: string; open: boolean; race: number; turn: number; seats: Seat[] };
 
 const LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-export const ROOM = /^[A-Z2-9]{8}$/;
+/** A room is for the strip, or with an L in front for Laguna Seca. */
+export const ROOM = /^L?[A-HJKMNP-Z2-9]{8}$/;
+export const ANYONE = { strip: "any", laguna: "any-laguna" } as const;
+const isAnyone = (code: string): code is (typeof ANYONE)[keyof typeof ANYONE] => Object.values<string>(ANYONE).includes(code);
 export const PLAYER = /^[a-z0-9]{16,40}$/;
 /** Friends may be off in the garage between races; strangers are not waited for. */
 const PATIENCE = { friend: 10 * 60_000, stranger: 10_000 };
@@ -29,9 +32,9 @@ export class Rooms {
   }
 
   /** Takes a seat, or the player's own again, and returns how to say that this line has dropped. */
-  join(code: string | "any", me: string, line: Line): (() => void) | "full" | "busy" {
+  join(code: string, me: string, line: Line): (() => void) | "full" | "busy" {
     this.sweep();
-    const room = code === "any" ? this.match(me) : (this.rooms.get(code) ?? this.make(code, false));
+    const room = isAnyone(code) ? this.match(me, code === ANYONE.laguna ? "L" : "") : (this.rooms.get(code) ?? this.make(code, false));
     if (!room) return "busy";
     let seat = room.seats.find((other) => other.me === me);
     if (!seat) {
@@ -43,7 +46,7 @@ export class Rooms {
     seat.since = this.now();
     old?.close();
     const foe = this.other(room, seat);
-    line.send({ room: room.code, race: room.race, used: seat.used, foe: foe?.state ?? null, here: !!foe?.line });
+    line.send({ room: room.code, race: room.race, used: seat.used, foe: foe?.state ?? null, here: !!foe?.line, pole: this.pole(room, seat) });
     this.tell(room, seat);
     return () => {
       if (seat.line !== line) return;
@@ -65,8 +68,9 @@ export class Rooms {
       room.race = Math.max(room.race + 1, this.now());
       for (const each of room.seats) {
         each.used = each.state!.ready;
-        each.line!.send({ start: room.race });
+        each.line!.send({ start: room.race, pole: this.pole(room, each) });
       }
+      room.turn++;
     }
     return true;
   }
@@ -84,23 +88,26 @@ export class Rooms {
         if (!seat.line && this.now() - seat.since > PATIENCE[room.open ? "stranger" : "friend"]) this.empty(room, seat);
   }
 
-  private match(me: string) {
-    const open = [...this.rooms.values()].filter((room) => room.open);
+  /** Who starts the next race in front, where only one can; they take turns. */
+  private pole = (room: Room, seat: Seat) => (room.turn + room.seats.indexOf(seat)) % 2 === 0;
+  private match(me: string, track: string) {
+    const open = [...this.rooms.values()].filter((room) => room.open && room.code.slice(0, -8) === track);
     return (
       open.find(({ seats }) => seats.some((seat) => seat.me === me)) ??
       open.find(({ seats }) => seats.length === 1 && seats[0].line) ??
-      this.make(Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => LETTERS[n % LETTERS.length]).join(""), true)
+      this.make(track + Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => LETTERS[n % LETTERS.length]).join(""), true)
     );
   }
   private make(code: string, open: boolean) {
     if (this.rooms.size >= this.most) return;
-    const room: Room = { code, open, race: 0, seats: [] };
+    const room: Room = { code, open, race: 0, turn: 0, seats: [] };
     this.rooms.set(code, room);
     return room;
   }
   private other = (room: Room, seat: Seat) => room.seats.find((each) => each !== seat);
   private tell(room: Room, seat: Seat) {
-    this.other(room, seat)?.line?.send({ foe: seat.state ?? null, here: !!seat.line });
+    const foe = this.other(room, seat);
+    foe?.line?.send({ foe: seat.state ?? null, here: !!seat.line, pole: this.pole(room, foe) });
   }
   private empty(room: Room, seat: Seat) {
     room.seats = room.seats.filter((each) => each !== seat);

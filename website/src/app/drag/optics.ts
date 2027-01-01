@@ -1,13 +1,13 @@
 import * as THREE from "three";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
-import { SUN } from "./light";
+import { now, SUN } from "./light";
 
 // Everything between the scene and the screen. The picture is drawn with light above display white,
 // then gets contact shadows, reflections in the road, motion blur, glare and film.
 
 /** A car, as a box that moves along with the camera or past it. */
 export type Mover = { now: THREE.Matrix4; before: THREE.Matrix4 };
-export type Scenery = { sky: THREE.Texture; movers: Mover[]; seconds: number; air?: THREE.Scene; haze?: number };
+export type Scenery = { sky: THREE.Texture; movers: Mover[]; seconds: number; air?: THREE.Scene; pale?: THREE.Scene; up?: THREE.Vector3 }; // up from the road, where it is not level
 
 /** Pixels to draw for each of the page's, on a canvas of this size: as many as the screen has, up to 2560 x 1440. */
 export const density = (w: number, h: number) => Math.min(window.devicePixelRatio, 1.85, Math.sqrt((2560 * 1440) / (w * h)));
@@ -25,7 +25,7 @@ const DEPTH = `
 // a matter of rounding, and changes from row to row: it has to choose one, and keep to that one's middle.
 const CENTER = "(floor(vUv/pixel+.25)+.5)*pixel";
 
-export function optics(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, outdoors = false) {
+export function optics(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, outdoors = false, cars = 2) {
   const hdr = renderer.extensions.has("EXT_color_buffer_float");
   // DEPTH_COMPONENT24 and the HDR color attachment must be supported at
   // the same sample count. Some GPUs only multisample RGBA8.
@@ -43,6 +43,7 @@ export function optics(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveC
   const plain = () => new THREE.WebGLRenderTarget(1, 1, { ...kind, depthBuffer: false });
   const [shade, shadeSoft, mirror, mirrorSoft, lit, rays, raysSoft] = Array.from({ length: 7 }, plain);
   const glows = Array.from({ length: 6 }, plain);
+  let over: THREE.WebGLRenderTarget | undefined; // for what is laid over the finished picture
   const size = new THREE.Vector2();
 
   const pixel = { value: new THREE.Vector2() },
@@ -57,6 +58,9 @@ export function optics(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveC
     passes.push(material);
     return material;
   };
+
+  const clear = new THREE.Color();
+  const lay = pass({ frame: { value: null } }, "uniform sampler2D frame; void main(){ gl_FragColor=texture2D(frame,vUv); }", { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, transparent: true });
 
   // How much of the space around it each point can see, close by.
   const occlude = pass(
@@ -207,8 +211,10 @@ export function optics(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveC
     `uniform sampler2D frame; uniform vec2 pixel;
     void main(){ vec3 c=vec3(0.); for(int y=-1;y<=2;y++) for(int x=-1;x<=2;x++) c+=texture2D(frame,vUv+(vec2(x,y)-.5)*pixel).rgb; gl_FragColor=vec4(c/16.,1.); }`,
   );
-  const boxes = { value: [new THREE.Matrix4(), new THREE.Matrix4()] },
-    moved = { value: [new THREE.Matrix4(), new THREE.Matrix4()] },
+  const each = Array.from({ length: cars }, (_, i) => i);
+  // Until a car is put there, a box is far below everything.
+  const boxes = { value: each.map(() => new THREE.Matrix4().makeTranslation(0, 5000, 0)) },
+    moved = { value: each.map(() => new THREE.Matrix4()) },
     past = { value: new THREE.Matrix4() },
     shutter = { value: 0 };
   const finish = pass(
@@ -217,7 +223,7 @@ export function optics(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveC
       sun, toWorld, boxes, moved, past, shutter, seed: { value: 0 }, outside: { value: outdoors ? 1 : 0 },
     },
     `${DEPTH}
-    uniform sampler2D frame,glow,wide,rays; uniform vec4 sun; uniform mat4 toWorld,past,boxes[2],moved[2]; uniform float shutter,seed,outside;
+    uniform sampler2D frame,glow,wide,rays; uniform vec4 sun; uniform mat4 toWorld,past,boxes[${cars}],moved[${cars}]; uniform float shutter,seed,outside;
     varying float vSun;
     bool within(vec3 world,mat4 box){ vec3 q=(box*vec4(world,1.)).xyz-vec3(0.,.74,0.); return q.y>-.70&&all(lessThan(abs(q),${BOX})); }
     void main(){
@@ -227,7 +233,7 @@ export function optics(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveC
         // Where this point was a moment ago. Cars carry their own points along.
         float raw=texture2D(depth,vUv).r, z=near*far/(far-raw*(far-near));
         vec4 world=toWorld*vec4(placeAt(vUv,min(z,900.)),1.), was=world;
-        if(within(world.xyz,boxes[0])) was=moved[0]*world; else if(within(world.xyz,boxes[1])) was=moved[1]*world;
+        ${each.map((i) => `if(within(world.xyz,boxes[${i}])) was=moved[${i}]*world;`).join(" else ")}
         vec4 clip=past*was;
         vec2 blur=(vUv-(clip.xy/clip.w*.5+.5))*shutter;
         float long_=length(blur/pixel);
@@ -294,6 +300,7 @@ export function optics(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveC
     },
   );
 
+  const sunny = now().mood === "evening";
   const quad = new FullScreenQuad(finish);
   const run = (material: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget | null) => {
     quad.material = material;
@@ -344,7 +351,7 @@ export function optics(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveC
       renderer.setRenderTarget(target);
       renderer.render(scene, camera);
       toWorld.value.copy(camera.matrixWorld);
-      up.value.set(0, 1, 0).transformDirection(camera.matrixWorldInverse);
+      (view?.up ? up.value.copy(view.up) : up.value.set(0, 1, 0)).transformDirection(camera.matrixWorldInverse);
       if (!simple) {
         run(occlude, shade);
         calm.uniforms.frame.value = shade.texture;
@@ -385,7 +392,7 @@ export function optics(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveC
         const facing = ahead.dot(SUN);
         spot.copy(SUN).multiplyScalar(500).add(camera.position).project(camera);
         const beside = Math.max(0, Math.abs(spot.x) - 1, Math.abs(spot.y) - 1);
-        const strength = facing > 0.05 ? Math.max(0, 1 - beside * 1.4) : 0;
+        const strength = facing > 0.05 && sunny ? Math.max(0, 1 - beside * 1.4) : 0;
         sun.value.set(spot.x * 0.5 + 0.5, spot.y * 0.5 + 0.5, strength * 0.62, strength);
         if (!simple) {
           if (strength > 0) run(shafts, rays);
@@ -401,12 +408,27 @@ export function optics(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveC
       }
       finish.uniforms.seed.value = (finish.uniforms.seed.value + 0.137) % 1;
       run(finish, null);
+      if (view?.pale) {
+        over ??= new THREE.WebGLRenderTarget(1, 1, { samples });
+        over.setSize(size.x, size.y);
+        renderer.getClearColor(clear);
+        const alpha = renderer.getClearAlpha();
+        renderer.setClearColor(0, 0);
+        renderer.setRenderTarget(over);
+        renderer.render(view.pale, camera);
+        renderer.setClearColor(clear, alpha);
+        lay.uniforms.frame.value = over.texture;
+        renderer.autoClear = false;
+        run(lay, null);
+        renderer.autoClear = auto;
+      }
       past.value.copy(seenFrom.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
       started = true;
     },
     /** The next picture has nothing to do with the last one. */
     cut: () => void (started = false),
     dispose() {
+      over?.dispose();
       for (const it of [...passes, quad, target, shade, shadeSoft, mirror, mirrorSoft, lit, rays, raysSoft, ...glows]) it.dispose();
       target.depthTexture!.dispose();
     },

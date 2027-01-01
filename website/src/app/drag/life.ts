@@ -3,7 +3,7 @@ import { across, FINISH, RETURN, type Side } from "./course";
 import { box, mesh, PI, rod } from "./geometry";
 import type { Site } from "./light";
 import type { Seat } from "./raceway";
-import type { Run } from "./simulation";
+import type { Passing } from "./driven";
 import type { Stuff } from "./stuff";
 
 // What moves at the raceway besides the cars: those who watch, the flags and the boards with the times.
@@ -171,7 +171,7 @@ export function boards(group: THREE.Group, site: Site, stuff: Stuff) {
     box(group, frame, x, 3.05, z, 4.1, 2.95, 0.34, 0.04);
     lanes.forEach(({ face }, i) => (mesh(group, new THREE.PlaneGeometry(3.8, 1.3), face, x, 3.72 - i * 1.38, z - 0.18).rotation.y = PI));
   }
-  return (runs: Run[]) =>
+  return (runs: Passing[]) =>
     lanes.forEach((lane, i) => {
       const { phase, elapsed, trapSpeed } = runs[i],
         rival = runs[1 - i];

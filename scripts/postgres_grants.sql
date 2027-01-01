@@ -20,6 +20,7 @@ END $$;
 
 GRANT SELECT ON manual_pages TO tsrm_app;
 GRANT INSERT ON page_views, download_events TO tsrm_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON race_times TO tsrm_app;
 GRANT EXECUTE ON FUNCTION
   hybrid_search(text, integer, text),
   heartbeat_session(text), upsert_session(text, text, text, text, integer, integer),

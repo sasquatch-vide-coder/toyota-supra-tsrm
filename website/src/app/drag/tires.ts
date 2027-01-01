@@ -6,11 +6,13 @@ const SETS = [
   { front: FACTORY, rear: FACTORY },
   { front: FACTORY, rear: "radial" },
   { front: "runner", rear: "slick" },
+  { front: "lap", rear: "lap" },
+  { front: "racer", rear: "racer" },
 ];
 const NAMES = new Set(SETS.flatMap(({ front, rear }) => [front, rear]));
 
 export const isTire = (name: string) => NAMES.has(name);
-const wanted = (wheel: THREE.Object3D, level: number) => SETS[level][wheel.position.z > 0 ? "rear" : "front"];
+const wanted = (wheel: THREE.Object3D, level: number) => (SETS[level] ?? SETS[0])[wheel.position.z > 0 ? "rear" : "front"];
 
 /** Gives each wheel a copy of the tire, if one of the sets puts it there. */
 export function hang(wheels: THREE.Object3D[], tire: THREE.Object3D) {

@@ -3,19 +3,24 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Armchair, Car as CarIcon, ChevronsRight, Lightbulb, Luggage, Mouse, Power, Volume2, VolumeX, Wallet, Wrench, X, Zap } from "lucide-react";
+import { Armchair, Car as CarIcon, ChevronsRight, Lightbulb, Luggage, Mouse, PaintBucket, Power, SlidersHorizontal, Volume2, VolumeX, Wallet, Wrench, X, Zap } from "lucide-react";
 import { engineSound } from "../audio";
 import { Fps } from "../Fps";
 import { CARS, type CarId } from "../cars";
 import { controller, highlight, type PadButton } from "../gamepad";
+import { dressed, dressUp, PLAIN, wardrobe, type Look } from "../look";
+import { myCar } from "../mine";
 import { balance, dollars } from "../purse";
-import { Run } from "../simulation";
+import { bestPass, Run } from "../simulation";
+import { dialed, saveTune, savedTune, sound as sane, STANDARD, type Tune } from "../tune";
 import { CAR_KEY, keep, recall } from "../storage";
 import { buy, fit, fittedTo, shelf, tuned, type Shelf, type Slot } from "../upgrades";
 import shared from "../drag.module.css";
 import { Dyno, Output } from "./Dyno";
 import { GARAGE, panelIds, SPOTS, underHood, VIEWS, type PanelId, type Spot, type View } from "./parts";
+import { Looks } from "./Looks";
 import { Shop } from "./Shop";
+import { Tuning } from "./Tuning";
 import styles from "./garage.module.css";
 
 const SHOWN = Object.values(CARS).filter(({ id }) => GARAGE[id]);
@@ -27,6 +32,18 @@ const LOOKS: { id: View; name: string; icon: typeof Wrench }[] = [
 ];
 type Scene = NonNullable<Awaited<ReturnType<typeof import("./scene").createGarage>>>;
 type Open = Record<PanelId, boolean>;
+/** The panels at the side: upgrades, paint and wheels, and settings. */
+type Desk = "shop" | "looks" | "tune";
+const DESKS: { id: Desk; name: string; icon: typeof Wrench }[] = [
+  { id: "shop", name: "Upgrade", icon: Zap },
+  { id: "tune", name: "Tune", icon: SlidersHorizontal },
+  { id: "looks", name: "Paint", icon: PaintBucket },
+];
+const CORNERS: Record<"Paint" | "Wheels" | "Details", Spot> = {
+  Paint: { ...VIEWS.outside, view: "outside" },
+  Wheels: { view: "outside", target: [-0.5, 0.42, 0], yaw: -1.62, pitch: 0.06, distance: 4.6 },
+  Details: { view: "outside", target: [-0.5, 0.6, 0], yaw: -1.95, pitch: 0.1, distance: 4.6 },
+};
 const allAt = (open: boolean): Open => ({ hood: open, doorL: open, doorR: open, hatch: open, lamps: open, fuel: open });
 
 export default function Garage() {
@@ -48,11 +65,18 @@ export default function Garage() {
   const [muted, setMuted] = useState(false);
   const [bank, setBank] = useState(0);
   const [part, setPart] = useState<string>();
-  const [shopping, setShopping] = useState(false);
+  const [desk, setDesk] = useState<Desk>();
+  const shopping = desk === "shop";
+  const [tune, setTune] = useState<Tune>(STANDARD);
+  const [closet, setCloset] = useState<ReturnType<typeof wardrobe>>({ look: PLAIN, owned: [] });
+  const [tried, setTried] = useState<Look>(PLAIN); // what is being tried on
+  const [lap, setLap] = useState<number>();
   const [own, setOwn] = useState<Shelf>({});
   const [spot, setSpot] = useState<Spot>();
   const levels = useMemo(() => fittedTo(car.id, own), [car, own]);
-  const built = useMemo(() => tuned(car.id, levels), [car, levels]);
+  const set = useMemo(() => sane(tune, levels), [tune, levels]);
+  const built = useMemo(() => dialed(tuned(car.id, levels), set), [car, levels, set]);
+  const best = useMemo(() => (desk === "tune" ? bestPass(built) : 0), [desk, built]);
   const heard = useRef(built);
   heard.current = built;
 
@@ -65,7 +89,7 @@ export default function Garage() {
     if (id === "lamps" && open.lamps) setLights(false);
     if (id === "hood") {
       setPart(undefined);
-      setShopping(false);
+      leave();
     }
     setOpen({ ...open, [id]: !open[id] });
   };
@@ -139,11 +163,11 @@ export default function Garage() {
     );
     import("./scene")
       .then(async ({ createGarage }) => {
-        const made = await createGarage(canvas, signal, first, fittedTo(first.id, shelf(first.id)), (id) => toggle.current(id));
+        const made = await createGarage(canvas, signal, myCar(first.id), (id) => toggle.current(id));
         if (!made || signal.aborted) return;
         scene.current = made;
         setCar(first);
-        setOwn(shelf(first.id));
+        settle(first.id);
         setReady(true);
         frame = requestAnimationFrame(animate);
       })
@@ -172,6 +196,23 @@ export default function Garage() {
   useEffect(() => {
     scene.current?.look(view, spot);
   }, [view, spot, ready]);
+  // What is tried on, or set lower, shows at once.
+  useEffect(() => {
+    scene.current?.preview(dressed(built, tried));
+  }, [built, tried, ready]);
+  useEffect(() => {
+    if (desk !== "tune") return;
+    let late = false;
+    const soon = setTimeout(async () => {
+      const [{ loadCircuit }, { lapOf, paceOf }] = await Promise.all([import("../laguna-seca/circuit"), import("../laguna-seca/ace")]);
+      const track = await loadCircuit(new AbortController().signal).catch(() => undefined);
+      if (track && !late) setLap(lapOf(built, track, paceOf(built, track, 0.9)));
+    }, 150);
+    return () => {
+      late = true;
+      clearTimeout(soon);
+    };
+  }, [desk, built]);
   useEffect(() => {
     if (shopping) scene.current?.stock().catch(console.error); // tried again when a part goes on
     else scene.current?.refresh();
@@ -180,9 +221,30 @@ export default function Garage() {
     scene.current?.headlights(lights);
   }, [lights, ready]);
 
-  function go(next: View, shop = false) {
+  /** Reads what the player has done to a car. */
+  function settle(id: CarId) {
+    const now = shelf(id), closet = wardrobe(id);
+    setOwn(now);
+    setTune(savedTune(id, fittedTo(id, now)));
+    setCloset(closet);
+    setTried(closet.look);
+  }
+  /** Closes the panel at the side. What was only tried on comes off again. */
+  function leave(to?: Desk) {
+    setDesk(to);
+    setTried(closet.look);
+  }
+  function visit(next: Desk) {
+    if (next === "shop") return go("engine", "shop");
     setPart(undefined);
-    setShopping(shop);
+    leave(next);
+    setSpot(next === "looks" ? CORNERS.Paint : undefined);
+    setView("outside");
+    if (anyOpen) setOpen(allAt(false));
+  }
+  function go(next: View, shop?: Desk) {
+    setPart(undefined);
+    leave(shop);
     setSpot(undefined);
     setView(next);
     if (next !== "cabin") {
@@ -202,19 +264,19 @@ export default function Garage() {
     const now = shelf(car.id);
     setOwn(now);
     setBank(balance());
-    scene.current?.fit(fittedTo(car.id, now)).catch(console.error);
+    scene.current?.fit(myCar(car.id)).catch(console.error);
   }
   function swap(id: CarId) {
     setMissed(undefined);
     setArriving(id === car.id ? undefined : id);
     scene.current
-      ?.swap(CARS[id], fittedTo(id, shelf(id)))
+      ?.swap(myCar(id))
       .then((came) => {
         if (!came) return;
         setPart(undefined);
         setArriving(undefined);
         setCar(CARS[id]);
-        setOwn(shelf(id));
+        settle(id);
         setRunning(!!scene.current?.engine.running);
         keep(CAR_KEY, id);
       })
@@ -248,14 +310,14 @@ export default function Garage() {
     } else if (button === "A") {
       if (activeElement instanceof HTMLElement && root.current.contains(activeElement)) activeElement.click();
     } else if (button === "B") {
-      if (shopping) setShopping(false);
+      if (desk) leave();
       else if (part) setPart(undefined);
       else if (view !== "outside") go("outside");
     } else if (button === "Y") ignition();
     else if (button === "LB" || button === "RB") {
-      const all = LOOKS.length + 1; // with the upgrades at the end
-      const next = ((shopping ? all - 1 : LOOKS.findIndex(({ id }) => id === view)) + (button === "RB" ? 1 : all - 1)) % all;
-      if (next === all - 1) go("engine", true);
+      const all = LOOKS.length + DESKS.length;
+      const next = ((desk ? LOOKS.length + DESKS.findIndex(({ id }) => id === desk) : LOOKS.findIndex(({ id }) => id === view)) + (button === "RB" ? 1 : all - 1)) % all;
+      if (next >= LOOKS.length) visit(DESKS[next - LOOKS.length].id);
       else go(LOOKS[next].id);
     } else if (button === "Menu") {
       keep(CAR_KEY, car.id);
@@ -378,7 +440,37 @@ export default function Garage() {
                   fit(car.id, item, on);
                   restock();
                 }}
-                onClose={() => setShopping(false)}
+                onClose={() => leave()}
+              />
+            ) : desk === "looks" ? (
+              <Looks
+                closet={closet}
+                look={tried}
+                bank={bank}
+                brakes={!!levels.brakes}
+                onTry={setTried}
+                onShow={(what) => {
+                  setSpot(CORNERS[what]);
+                  setView("outside");
+                }}
+                onBuy={() => {
+                  if (!dressUp(car.id, tried)) return;
+                  setCloset(wardrobe(car.id));
+                  setBank(balance());
+                }}
+                onClose={() => leave()}
+              />
+            ) : desk === "tune" ? (
+              <Tuning
+                car={built}
+                tune={set}
+                time={best}
+                lap={lap}
+                onSet={(next) => {
+                  setTune(next);
+                  saveTune(car.id, next);
+                }}
+                onClose={() => leave()}
               />
             ) : chosen ? (
               <section className={styles.part} aria-live="polite">
@@ -421,25 +513,27 @@ export default function Garage() {
           <div className={styles.middle}>
             <div className={styles.views} role="group" aria-label="View">
               {LOOKS.map(({ id, name, icon: Icon }) => (
-                <button key={id} type="button" aria-pressed={view === id && !shopping} onClick={() => go(id)}>
+                <button key={id} type="button" aria-pressed={view === id && !desk} onClick={() => go(id)}>
                   <Icon />
                   {name}
                 </button>
               ))}
-              <button type="button" aria-pressed={shopping} onClick={() => go("engine", true)}>
-                <Zap />
-                Upgrade
-              </button>
+              {DESKS.map(({ id, name, icon: Icon }) => (
+                <button key={id} type="button" aria-pressed={desk === id} onClick={() => visit(id)}>
+                  <Icon />
+                  {name}
+                </button>
+              ))}
             </div>
           </div>
           <div className={styles.actions}>
-            {view === "engine" && <Dyno car={built} stock={car} />}
+            {(view === "engine" || desk === "tune") && <Dyno car={built} stock={car} />}
             <button
               type="button"
               className={styles.all}
               onClick={() => {
                 setPart(undefined);
-                setShopping(false);
+                leave();
                 if (anyOpen) setLights(false);
                 setOpen(allAt(!anyOpen));
               }}

@@ -1,5 +1,5 @@
 /** Where an Xbox controller has its buttons in the browser's standard layout. */
-const BUTTONS = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, View: 8, Menu: 9, Up: 12, Down: 13, Left: 14, Right: 15 } as const;
+const BUTTONS = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, View: 8, Menu: 9, LS: 10, RS: 11, Up: 12, Down: 13, Left: 14, Right: 15 } as const;
 export type PadButton = keyof typeof BUTTONS;
 const NAMES = Object.keys(BUTTONS) as PadButton[];
 

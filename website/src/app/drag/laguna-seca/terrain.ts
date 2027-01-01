@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { LAYER, type Field, type Site } from "../light";
+import { LAYER, now, type Field, type Site } from "../light";
 import type { Lie } from "../plants";
 import { VERGE, type Circuit } from "./circuit";
 
@@ -124,6 +124,8 @@ vec3 soil(vec3 c,float grass,float paved){
   return mix(c*lifted/(lum+.001),own,max(grass,.78*(1.-paved))*(1.-paint));
 }`;
 
+export const CARS = 6; // most on the circuit at once
+
 /** The land as pictures for the graphics card, what sees the sky and the sun on it, and where grass grows. */
 export function survey(circuit: Circuit, photo: THREE.Texture) {
   const { near, kind, kinds, sun, sky, hills } = circuit;
@@ -148,6 +150,12 @@ export function survey(circuit: Circuit, photo: THREE.Texture) {
         const at = (Math.floor(pz + size / 2) * size + Math.floor(px + size / 2)) * 4 + 3;
         cover[at] = Math.min(cover[at], 235 * smoothstep(out, 1.9, 9));
       }
+  // From the world to each car's own axes, the player's first, and how bright its brake lights are.
+  const cars = {
+    carAt: { value: Array.from({ length: CARS }, () => new THREE.Matrix4()) },
+    stopLight: { value: new Array<number>(CARS).fill(0) },
+    carCount: { value: 1 },
+  };
   const maps = {
     landNear: data(near.height, near.cells + 1, THREE.RedFormat, THREE.FloatType, false),
     cover: data(cover, size, THREE.RGBAFormat, THREE.UnsignedByteType, true),
@@ -180,9 +188,31 @@ export function survey(circuit: Circuit, photo: THREE.Texture) {
   const field: Field = {
     key: "laguna",
     suns: 1,
-    uniforms: { sunOver: uniforms.sunOver, skyOver: uniforms.skyOver, hillOver: uniforms.hillOver },
+    uniforms: { sunOver: uniforms.sunOver, skyOver: uniforms.skyOver, hillOver: uniforms.hillOver, carAt: cars.carAt, carCount: cars.carCount },
     head: `
       uniform sampler2D sunOver,skyOver,hillOver;
+      uniform mat4 carAt[${CARS}]; uniform int carCount;
+      // How much of the sun gets past a box, from a place in front of it; softer the further away it stands.
+      float pastBox(vec3 p,vec3 d,vec3 middle,vec3 half_){
+        p-=middle; vec3 a=(-half_-p)/d, b=(half_-p)/d, from=min(a,b), to=max(a,b);
+        float in_=max(max(from.x,from.y),from.z), out_=min(min(to.x,to.y),to.z);
+        if(out_<0.) return 1.;
+        float soft=.05+.05*max(in_,0.);
+        return 1.-smoothstep(-soft,soft,out_-max(in_,0.));
+      }
+      // The shadows of the other cars. The player's own is drawn from its real shape, and so are theirs where they come that close.
+      float carsShade(vec3 p){
+        float free=1.;
+        for(int i=1;i<carCount;i++){
+          vec3 at=(carAt[i]*vec4(p,1.)).xyz;
+          if(abs(at.y)>2.5||dot(at.xz,at.xz)>200.) continue;
+          vec3 d=mat3(carAt[i])*SUNWAY; d+=vec3(1e-4);
+          at+=d*.02;
+          free=min(free,pastBox(at,d,vec3(0.,.52,.02),vec3(.80,.33,2.12)));
+          free=min(free,pastBox(at,d,vec3(0.,1.02,.36),vec3(.60,.20,.86)));
+        }
+        return free;
+      }
       float nearBy(vec2 p){ vec2 q=abs(p); return 1.-smoothstep(985.,1015.,max(q.x,q.y)); }
       vec4 seenAt(vec3 p,vec3 n){
         float open=mix(1.,texture2D(skyOver,p.xz/${NEAR.toFixed(1)}+.5).r,nearBy(p.xz));
@@ -199,9 +229,10 @@ export function survey(circuit: Circuit, photo: THREE.Texture) {
     far: `{
       vec3 box_=vDirectionalShadowCoord[0].xyz/vDirectionalShadowCoord[0].w; vec2 rim=abs(box_.xy-.5);
       lit=mix(farSun(vSite),lit,1.-smoothstep(.455,.495,max(rim.x,rim.y)));
+      if(carCount>1) lit*=carsShade(vSite);
     }`,
   };
-  return { maps, uniforms, lie, field, dispose: () => Object.values(maps).forEach((map) => map.dispose()) };
+  return { maps, uniforms, lie, field, cars, dispose: () => Object.values(maps).forEach((map) => map.dispose()) };
 }
 export type Survey = ReturnType<typeof survey>;
 
@@ -209,9 +240,25 @@ export type GroundMaps = Record<"ground" | "hills" | "road" | "normal" | "verge"
 
 /** What the ground looks like anywhere: the photograph from the air, with what the eye sees from close by worked into it. */
 const COUNTRY = `
+  #ifdef RAIN
+    const bool rainy=true;
+  #else
+    const bool rainy=false;
+  #endif
   uniform sampler2D aerial,ranges,turf,stones,dents;
-  uniform mat4 carAt; uniform float stopLight;
-  float bumpy=.6, wetness=0.;
+  uniform float stopLight[${CARS}];
+  float bumpy=.6, gloss=0.;
+  // Rain darkens the ground and lies on it, deepest in its hollows. \`hard\` is how little of it soaks away.
+  void soak(vec2 p,float hard,inout vec3 c,inout float rough){
+    #ifdef RAIN
+      vec4 a=texture2D(noiseMap,p*.043), b=texture2D(noiseMap,p*.29+a.rg*.3);
+      float lies=a.r*.62+a.g*.30+b.r*.16, pool=smoothstep(.545,.635,lies)*hard;
+      c*=mix(mix(.62,.50,hard),.36,pool);
+      rough=mix(rough,mix(.34,.05,pool),hard*.9);
+      gloss=hard*mix(.50+.28*b.g,1.,pool);
+      bumpy*=mix(1.,mix(.5,.03,pool),hard);
+    #endif
+  }
   // What covers the ground is known to the metre. Taken from a few metres at once, its borders are no staircase.
   vec4 coverAt(vec2 p,vec2 stray){
     vec2 wide=max(abs(dFdx(p)),abs(dFdy(p)));
@@ -264,18 +311,36 @@ const COUNTRY = `
   }
   // The dark under a car, and the red its lamps throw on the road.
   vec3 underCar(vec3 light,vec3 color){
-    vec3 at=(carAt*vec4(vSite,1.)).xyz;
-    if(abs(at.x)>2.4||abs(at.z)>5.8||abs(at.y)>.6) return light;
-    // Less so under one that jumps or has rolled over.
-    float over=smoothstep(.4,.9,carAt[1].y)*(1.-smoothstep(.25,.6,abs(at.y)));
-    vec2 past=max(abs(at.xz+vec2(0.,-.02))-vec2(.66,1.95),0.);
-    light*=1.-.84*over*exp(-dot(past,past)*11.);
-    vec2 p=vec2(at.x,at.z-2.26); float g=0.;
-    for(int s=0;s<2;s++){ float x=p.x-(s==0?-.5:.5), d=p.y*p.y+x*x+.4; g+=max(p.y,0.)*.63/(d*d); }
-    return light+color*vec3(.30,.009,.006)*g*over*stopLight*smoothstep(3.4,1.4,p.y)*smoothstep(2.2,1.,abs(p.x));
+    for(int i=0;i<carCount;i++){
+      vec3 at=(carAt[i]*vec4(vSite,1.)).xyz;
+      if(abs(at.x)>2.4||abs(at.z)>5.8||abs(at.y)>.6) continue;
+      // Less so under one that jumps or has rolled over.
+      float over=smoothstep(.4,.9,carAt[i][1].y)*(1.-smoothstep(.25,.6,abs(at.y)));
+      vec2 past=max(abs(at.xz+vec2(0.,-.02))-vec2(.66,1.95),0.);
+      light*=1.-.84*over*exp(-dot(past,past)*11.);
+      vec2 p=vec2(at.x,at.z-2.26); float g=0.;
+      for(int s=0;s<2;s++){ float x=p.x-(s==0?-.5:.5), d=p.y*p.y+x*x+.4; g+=max(p.y,0.)*.63/(d*d); }
+      light+=color*vec3(.30,.009,.006)*g*over*stopLight[i]*smoothstep(3.4,1.4,p.y)*smoothstep(2.2,1.,abs(p.x));
+    }
+    return light;
   }
 `;
 const BUMPS = `{ vec3 dent=dentsAt(vSite.xz); normal=normalize(normal+(viewMatrix*vec4(vec3(dent.x,0.,dent.y)*bumpy*(1.-smoothstep(20.,90.,length(vViewPosition))),0.)).xyz); }`;
+
+/** What is the same for all ground: the dark under the cars and, in the rain, how well it mirrors. The whole picture adds the mirror image itself. */
+const FINISH = {
+  out: `outgoingLight=underCar(outgoingLight,diffuseColor.rgb);
+    #ifdef RAIN
+      float level=saturate(dot(geometryViewDir,(viewMatrix*vec4(vSiteNormal,0.)).xyz));
+      gloss*=.03+mix(.95,.25,smoothstep(.05,.6,roughnessFactor))*pow(1.-level,4.5);
+      // Far off the haze lies over it.
+      gloss*=exp(-length(vViewPosition)*.0042);
+      outgoingLight-=reflectedLight.indirectSpecular*min(1.,gloss*3.);
+    #endif`,
+  get mirror() {
+    return now().mood === "rain" ? "gloss" : undefined;
+  },
+};
 
 const CLEAR = 4.4; // m beyond the edge of the road up to which the land lies sunk; a cell further out it has its own height
 // The verge covers the slope between, and goes under where both lie level.
@@ -356,7 +421,7 @@ function roadway(circuit: Circuit) {
   return pieces;
 }
 
-export function terrain(scene: THREE.Object3D, site: Site, circuit: Circuit, { uniforms, lie }: Survey, maps: GroundMaps) {
+export function terrain(scene: THREE.Object3D, site: Site, circuit: Circuit, { uniforms, lie, cars }: Survey, maps: GroundMaps) {
   const { near, far } = circuit;
   // How far any place is from the road, roughly.
   const CELL = 32, WIDE = NEAR / CELL;
@@ -382,7 +447,7 @@ export function terrain(scene: THREE.Object3D, site: Site, circuit: Circuit, { u
   const shared = {
     ...uniforms, ...lie.uniforms,
     aerial: { value: maps.ground }, ranges: { value: maps.hills }, turf: { value: maps.verge }, stones: { value: maps.road }, dents: { value: maps.normal },
-    carAt: { value: new THREE.Matrix4() }, stopLight: { value: 0 },
+    stopLight: cars.stopLight,
   };
   for (const map of [maps.ground, maps.hills]) {
     map.flipY = false;
@@ -393,10 +458,10 @@ export function terrain(scene: THREE.Object3D, site: Site, circuit: Circuit, { u
     lies: "ground",
     uniforms: shared,
     head: "uniform sampler2D cover;\n" + COUNTRY,
-    color: "float rough_=.95; diffuseColor.rgb=countryAt(vSite.xz,rough_);",
+    color: "float rough_=.95; diffuseColor.rgb=countryAt(vSite.xz,rough_); if(rainy) { vec4 on=coverAt(vSite.xz,vec2(0.))*nearBy(vSite.xz); soak(vSite.xz,clamp(on.b+on.r*.45,0.,1.),diffuseColor.rgb,rough_); }",
     rough: "roughnessFactor=rough_;",
     normal: BUMPS,
-    out: "outgoingLight=underCar(outgoingLight,diffuseColor.rgb);",
+    ...FINISH,
   });
   const group = new THREE.Group();
   scene.add(group);
@@ -482,13 +547,14 @@ export function terrain(scene: THREE.Object3D, site: Site, circuit: Circuit, { u
       line=max(line,across(along,off,out_,alongPx,px));
       float flakes=smoothstep(.14,.40,stone.g*2.3+fine.r*.36+speck.g*.2-run*.22);
       c=mix(c,vec3(.62,.615,.59)*(.72+.3*broad.g),line*flakes*.95); dull=mix(dull,.7,line*flakes);
-      diffuseColor.rgb=c;`,
+      diffuseColor.rgb=c;
+      if(rainy) soak(at,mix(clamp(paved+.35*bare,0.,1.),1.,max(road_,max(slab,max(curb,hump)))),diffuseColor.rgb,dull);`,
     rough: "roughnessFactor=clamp(dull,.05,1.);",
     normal: BUMPS,
-    out: "outgoingLight=underCar(outgoingLight,diffuseColor.rgb);",
+    ...FINISH,
   });
   for (const shape of roadway(circuit)) lay(shape, road, false);
-  return { wear, count: index.length / 3, carAt: shared.carAt.value as THREE.Matrix4, stopLight: shared.stopLight };
+  return { wear, count: index.length / 3 };
 }
 
 /** Lines across the road, in metres round the lap, and the places on the grid. */

@@ -1,0 +1,61 @@
+.hurt {
+  position: absolute;
+  top: calc(3.7vh + 62px);
+  right: var(--pad);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px 10px 10px;
+  border-radius: 8px;
+  background: #0d1018b8;
+  pointer-events: none;
+}
+.hurt svg {
+  width: 48px;
+  height: 100px;
+}
+.hurt polygon {
+  fill: #ffffff1c;
+  stroke: #f2f3f5;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+.hurt path {
+  fill: #ffffff3d;
+}
+.hurt rect {
+  fill: #c9cdd4;
+}
+.hurt rect.engine {
+  fill: #ffffff3d;
+}
+.hurt rect[data-state="bent"],
+.hurt rect[data-state="leaks"] {
+  fill: #ffbd37;
+}
+.hurt rect[data-state="flat"],
+.hurt rect[data-state="hot"] {
+  fill: #ff7a2e;
+}
+.hurt rect[data-state="dead"] {
+  fill: #ff3b2d;
+}
+.hurt rect[data-state="gone"] {
+  fill: none;
+  stroke: #ff3b2d;
+  stroke-width: 1.2;
+  stroke-dasharray: 2 1.5;
+}
+.hurt ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 600;
+  list-style: none;
+  white-space: nowrap;
+}
+.fix {
+  color: #ffbd37;
+}

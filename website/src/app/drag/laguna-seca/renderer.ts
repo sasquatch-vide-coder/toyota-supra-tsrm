@@ -1,14 +1,21 @@
 import * as THREE from "three";
 import type { Car } from "../cars";
-import { LAYER, SUN, SUNLIGHT } from "../light";
+import { LAYER, SUN, SUNLIGHT, turnTo } from "../light";
 import { makeMarks } from "../marks";
 import { density, optics } from "../optics";
 import { makePace } from "../pace";
+import { makeRain } from "../rain";
 import { makeSky } from "../sky";
+import { slim } from "../slim";
+import { makeDebris, makeJolt } from "../debris";
 import { makeSmoke } from "../smoke";
 import { loadSupra, makeSupra } from "../supra";
 import type { Circuit } from "./circuit";
-import type { Drive } from "./drive";
+import type { Circling } from "../driven";
+import type { View } from "../film";
+import { CARS as MOST } from "./terrain";
+import { makeGuide, type Guide } from "./guide";
+import { phantom } from "./phantom";
 import { loadWorld, makeWorld } from "./world";
 
 const TURN = 2.6; // how far the driver's head turns, rad
@@ -30,12 +37,14 @@ const { clamp, lerp, smoothstep } = THREE.MathUtils;
 export async function createRenderer(canvas: HTMLCanvasElement, signal: AbortSignal, circuit: Circuit, first: Car) {
   const [maps, parts] = await Promise.all([loadWorld(), loadSupra(first)]);
   if (signal.aborted) return;
+  const { wet } = circuit;
+  turnTo(wet ? "rain" : "evening");
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(45, 1, 0.3, 9500);
-  const image = optics(renderer, camera, true);
+  const image = optics(renderer, camera, true, MOST);
   const type = renderer.extensions.has("EXT_color_buffer_float") ? THREE.HalfFloatType : THREE.UnsignedByteType;
   const start = circuit.place(-14, 2.4);
 
@@ -47,6 +56,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, signal: AbortSig
   const bare = new THREE.Mesh(new THREE.CircleGeometry(1000, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 0.15, 0.09) }));
   bare.position.y = -1;
   scene.add(bare);
+  if (wet) bare.material.color.setRGB(0.1, 0.1, 0.085);
   sky.material.uniforms.disc.value = 0;
   probe.position.set(0, 1, 0);
   probe.update(renderer, scene);
@@ -115,11 +125,17 @@ export async function createRenderer(canvas: HTMLCanvasElement, signal: AbortSig
   type Model = Awaited<ReturnType<typeof loadSupra>>;
   const models = new Map<string, Promise<Model>>([[first.id, Promise.resolve(parts)]]);
   const parked = new Map<string, ReturnType<typeof makeSupra>>();
-  const air = new THREE.Scene();
+  const air = new THREE.Scene(),
+    pale = new THREE.Scene();
+  const pour = wet ? makeRain(air, image.eye) : undefined;
   const smoke = makeSmoke(air, camera, image.eye, FOG),
     trail = makeMarks(scene, 0.012);
+  const debris = makeDebris(scene, high), jolt = makeJolt();
   let mark = trail();
+  const paintLine = makeGuide(scene, circuit);
+  let guide: Guide = "off";
   let supra = park(first, parts);
+  await supra.wreck.prepare();
   scene.add(supra.car);
   await prepare();
   await prepare(air);
@@ -134,15 +150,49 @@ export async function createRenderer(canvas: HTMLCanvasElement, signal: AbortSig
     renderer.setRenderTarget(null);
     return done;
   }
-  function park(car: Car, model: Model) {
-    let made = parked.get(car.id);
+  function park(car: Car, model: Model, place = 0) {
+    const key = place + car.id;
+    let made = parked.get(key);
     if (!made) {
       made = makeSupra(car, model, SUNLIGHT, new THREE.Vector3(0, 1, 0), 1, true);
       made.car.traverse((item) => item.layers.enable(LAYER.cars));
-      parked.set(car.id, made);
+      parked.set(key, made);
     }
-    made.wear(car.kit);
+    made.wear(car);
     return made;
+  }
+  type Rival = { car: Car; paint?: [number, number, number] };
+  type Shown = { detail: Awaited<ReturnType<typeof slim>>; supra: ReturnType<typeof makeSupra>; mark: ReturnType<typeof trail>; open: number; run?: Circling; seen: number };
+  let rivals: Shown[] = [];
+  let fields = 0;
+  /** Brings the other cars, or takes them away. A later call overtakes an earlier one; tells whether this one held. */
+  async function field(cars: readonly Rival[]) {
+    const call = ++fields;
+    const found = await Promise.all(cars.map(({ car }) => load(car)));
+    if (signal.aborted || call !== fields) return false;
+    for (const { supra, detail } of rivals) {
+      scene.remove(supra.car);
+      detail(0);
+    }
+    rivals = [];
+    world.land.cars.carCount.value = 1;
+    const come: Shown[] = [];
+    for (const [i, { car, paint }] of cars.entries()) {
+      const made = park(car, found[i], i + 1);
+      if (paint) made.repaint(paint);
+      await made.wreck.prepare();
+      come.push({ supra: made, detail: await slim(made.car), mark: trail(), open: 1, seen: 0 });
+      if (signal.aborted || call !== fields) return false;
+    }
+    rivals = come;
+    for (const { supra } of rivals) scene.add(supra.car);
+    world.land.cars.carCount.value = 1 + rivals.length;
+    // Out of the way until it is known where they are.
+    movers.forEach(({ now, before }, i) => i && before.copy(now.makeTranslation(0, -5000, 0)));
+    for (const { car } of rivals.map(({ supra }) => supra)) car.position.y = -5000;
+    await prepare();
+    dirty = true;
+    return !signal.aborted && call === fields;
   }
   /** Fetches a car, which stays loaded for the next time. */
   function load(car: Car) {
@@ -167,23 +217,22 @@ export async function createRenderer(canvas: HTMLCanvasElement, signal: AbortSig
   }
 
   let swing = 0; // round the car, away from the view from behind
-  let seated = false;
+  let seated = false,
+    filming = false; // a replay, which has cameras of its own
   const gaze = { yaw: 0, pitch: LEVEL };
   const push = { x: 0, y: 0 },
     glance = { x: 0, y: 0 };
   let grip: { id: number; x: number; y: number } | null = null;
   let touched = 0; // when the view was last turned by hand
   let drawn = 0;
-  let current: Drive | undefined;
+  let current: Circling | undefined;
   let seen = 0; // of the current drive, how often it has been put somewhere
   let heading = 0, // the way the camera looks, which follows the car's
     slope = 0, // and how steeply
     ride = 0; // height it is held at, which smooths the bumps
   let still = "";
   let smoky = false;
-  const movers = [0, 1].map(() => ({ now: new THREE.Matrix4(), before: new THREE.Matrix4() }));
-  movers[1].now.makeTranslation(0, -5000, 0);
-  movers[1].before.copy(movers[1].now);
+  const movers = Array.from({ length: MOST }, () => ({ now: new THREE.Matrix4().makeTranslation(0, -5000, 0), before: new THREE.Matrix4().makeTranslation(0, -5000, 0) }));
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   const head = new THREE.Euler(0, 0, 0, "YXZ"),
     turned = new THREE.Quaternion();
@@ -213,6 +262,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, signal: AbortSig
     if (grip?.id !== e.pointerId) return;
     const [dx, dy] = [e.clientX - grip.x, e.clientY - grip.y];
     Object.assign(grip, { x: e.clientX, y: e.clientY });
+    if (filming && !seated) return;
     if (seated) {
       gaze.yaw = clamp(gaze.yaw + dx * 0.005, -TURN, TURN);
       gaze.pitch = clamp(gaze.pitch + dy * 0.004, TIP[0], TIP[1]);
@@ -231,7 +281,62 @@ export async function createRenderer(canvas: HTMLCanvasElement, signal: AbortSig
     return skyMap[j * skySide + i] / 255;
   };
 
-  function draw(run: Drive, cockpit: boolean, time: number, resting = false) {
+  let spirit: { supra: ReturnType<typeof makeSupra>; show: (share: number) => void; detail: Shown["detail"] } | undefined;
+  const spirits = new Map<string, NonNullable<typeof spirit>>();
+  /** Has the pale copy of a car ready for the player's best lap. */
+  async function haunt(car: Car) {
+    if (!spirits.has(car.id)) {
+      const model = await load(car);
+      if (signal.aborted) return;
+      const made = makeSupra(car, model, SUNLIGHT, new THREE.Vector3(0, 1, 0), 1, true);
+      const show = phantom(made.car, image.eye);
+      const detail = await slim(made.car);
+      if (signal.aborted || spirits.has(car.id)) return;
+      spirits.set(car.id, { supra: made, show, detail });
+      pale.add(made.car);
+      await prepare(pale);
+      show(0);
+    }
+    if (signal.aborted) return;
+    spirit = spirits.get(car.id);
+  }
+  /** Shows where the best lap was by now. It thins out where it would hide the player's own car or the road. */
+  function appear(ghost: Circling | undefined, x: number, z: number, time: number) {
+    for (const one of spirits.values()) if (one !== spirit || ghost?.car.id !== one.supra.id) one.show(0);
+    if (!spirit || ghost?.car.id !== spirit.supra.id) {
+      pale.visible = false;
+      return;
+    }
+    const { supra: { car, update }, show, detail } = spirit;
+    update(ghost, { x: 0, z: 0, yaw: 0 }, time, false);
+    show(Math.min(smoothstep(Math.hypot(car.position.x - x, car.position.z - z), 2, 6.5), smoothstep(camera.position.distanceTo(car.position), 3.5, 8)));
+    detail(camera.position.distanceTo(car.position));
+    pale.visible = car.visible;
+    dirty = true;
+  }
+
+  /** Shows another car, and what it does to the road. */
+  function follow(shown: Shown, run: Circling, i: number, time: number, seconds: number) {
+    const { vehicle } = run;
+    const fresh = shown.run !== run || shown.seen !== run.placed;
+    if (fresh) {
+      Object.assign(shown, { run, seen: run.placed, mark: trail(), open: skyAt(vehicle.x, vehicle.z) });
+    }
+    const { shared, car } = shown.supra;
+    shown.supra.update(run, { x: 0, z: 0, yaw: 0 }, time, false);
+    shown.open += (skyAt(vehicle.x, vehicle.z) - shown.open) * (1 - Math.exp(-seconds * 8));
+    shared.skyShare.value = 0.35 + 0.65 * shown.open;
+    shown.mark(run, { x: 0, z: 0 });
+    world.land.cars.carAt.value[i].copy(shared.carAt.value as THREE.Matrix4);
+    world.land.cars.stopLight.value[i] = run.braking ? 1 : 0.1;
+    movers[i].now.copy(car.matrixWorld);
+    if (fresh) movers[i].before.copy(movers[i].now);
+    // By where the camera was a picture ago, and as if from closer by where it zooms in.
+    debris.shed(run, shown.supra, seconds);
+    shown.detail(camera.position.distanceTo(car.position) * Math.min(1, camera.fov / 50));
+  }
+
+  function draw(run: Circling, cockpit: boolean, time: number, resting = false, others: readonly Circling[] = [], ghost?: Circling, film?: View) {
     const { vehicle } = run;
     if (pace.note(time, resting)) resize();
     const jumped = run !== current || seen !== run.placed;
@@ -251,6 +356,10 @@ export async function createRenderer(canvas: HTMLCanvasElement, signal: AbortSig
       dirty = true;
     }
     const { x, z, yaw, controls, speed, sideways } = vehicle;
+    // What the picture is of, which is where the shadows and the smoke have to be.
+    const seen_ = film?.on.vehicle ?? vehicle;
+    filming = !!film;
+    if (film) dirty = true;
     const now = [run.phase, run.rpm, run.throttle, x.toFixed(4), z.toFixed(4), yaw.toFixed(4), controls.steer.toFixed(3), controls.brake > 0.05].join();
     if (calm.matches && now === still && !dirty && !smoky && seated === cockpit) return;
     still = now;
@@ -272,15 +381,23 @@ export async function createRenderer(canvas: HTMLCanvasElement, signal: AbortSig
     const y = Math.min(car.position.y, vehicle.position[1] - vehicle.setup.center.height + 0.1);
     openness += (skyAt(x, z) - openness) * (1 - Math.exp(-seconds * 8));
     supra.shared.skyShare.value = 0.35 + 0.65 * openness;
-    world.lay.carAt.copy(supra.shared.carAt.value as THREE.Matrix4);
-    world.lay.stopLight.value = run.braking ? 1 : 0.1;
-    smoky = smoke(run, { x: 0, z: 0 }, time);
+    world.land.cars.carAt.value[0].copy(supra.shared.carAt.value as THREE.Matrix4);
+    world.land.cars.stopLight.value[0] = run.braking ? 1 : 0.1;
+    rivals.forEach((shown, i) => others[i]?.car.id === shown.supra.id && follow(shown, others[i], i + 1, time, seconds * (film?.pace ?? 1)));
+    debris.shed(run, supra, seconds * (film?.pace ?? 1));
+    debris.fall(seconds * (film?.pace ?? 1));
+    const shaken = jolt(run, seconds, jumped || !!film);
+    smoky = smoke(run, { x: 0, z: 0 }, time, others.filter(({ vehicle: other }) => Math.hypot(other.x - seen_.x, other.z - seen_.z) < 140));
     mark(run, { x: 0, z: 0 });
+    paintLine(run, film ? "off" : guide);
+    appear(ghost, x, z, time);
     // Most of what throws a shadow into the picture stands ahead.
     const [lookX, lookZ] = [-Math.sin(yaw), -Math.cos(yaw)];
-    shadeAround(x + lookX * 46, y, z + lookZ * 46);
-    sun.target.position.copy(car.position);
-    sun.position.copy(car.position).add(spot.set(4, 3, -14));
+    if (film) shadeAround(seen_.x, high(seen_.x, seen_.z), seen_.z);
+    else shadeAround(x + lookX * 46, y, z + lookZ * 46);
+    const shaded = rivals[film ? others.indexOf(film.on) : -1]?.supra.car ?? car;
+    sun.target.position.copy(shaded.position);
+    sun.position.copy(shaded.position).add(spot.set(4, 3, -14));
     renderer.shadowMap.needsUpdate = true;
 
     // The camera swings round after the car, and keeps looking where it goes when the tail steps out.
@@ -308,10 +425,14 @@ export async function createRenderer(canvas: HTMLCanvasElement, signal: AbortSig
     const ahead = 2.4 * behind;
     camera.lookAt(x - ahead * Math.sin(heading), ride + 0.98 - slope * ahead, z - ahead * Math.cos(heading));
     let near = 0.3;
-    if (cockpit) {
+    if (film && !cockpit) {
+      if (film.aim(camera, seconds)) image.cut();
+      // Close by the free camera must not cut into the car.
+      near = 0.12;
+    } else if (cockpit) {
       const look = clamp(gaze.yaw - glance.x * TURN, -TURN, TURN);
       const lean = smoothstep(Math.abs(look), 0.7, 2.3);
-      camera.position.set(look < 0 ? 0.27 : -0.1, 0, -0.1).multiplyScalar(lean).add(supra.eye);
+      camera.position.set(look < 0 ? 0.27 : -0.1, 0, -0.1).multiplyScalar(lean).add(supra.eye).add(shaken);
       supra.body.localToWorld(camera.position);
       camera.fov = 61 + Math.max(0, 1 - camera.aspect) * 21 + Math.abs(speed) * 0.07;
       head.set(clamp(gaze.pitch - glance.y * 0.8, TIP[0], TIP[1]), look, 0);
@@ -319,18 +440,25 @@ export async function createRenderer(canvas: HTMLCanvasElement, signal: AbortSig
       near = 0.045;
       supra.reflect(renderer, scene, false);
     }
+    if (!film && !cockpit) camera.position.addScaledVector(shaken, 0.8);
     camera.near = image.eye.near.value = near;
     camera.updateProjectionMatrix();
+    pour?.(camera, supra.shared.carAt.value as THREE.Matrix4, time, seconds);
     movers[0].now.copy(car.matrixWorld);
     if (jumped) movers[0].before.copy(movers[0].now);
-    image.render(scene, { sky: evening.texture, movers, seconds, air: smoky ? air : undefined });
+    image.render(scene, { sky: evening.texture, movers, seconds, air: smoky || wet ? air : undefined, up: wet ? spot.setFromMatrixColumn(car.matrixWorld, 1) : undefined, pale: pale.visible ? pale : undefined });
   }
 
   function dispose() {
+    debris.dispose();
     image.dispose();
     observer.disconnect();
     const materials = new Set<THREE.Material>();
     for (const { car } of parked.values()) scene.add(car);
+    for (const { supra: made } of spirits.values()) {
+      scene.add(made.car);
+      made.dispose();
+    }
     scene.add(...air.children);
     scene.traverse((item) => {
       if (item instanceof THREE.Mesh || item instanceof THREE.Sprite) {
@@ -349,7 +477,13 @@ export async function createRenderer(canvas: HTMLCanvasElement, signal: AbortSig
     for (const car of parked.values()) car.dispose();
     reflections.dispose();
     renderer.dispose();
+    renderer.forceContextLoss(); // the next one, in other weather, gets a canvas of its own
   }
   signal.addEventListener("abort", dispose, { once: true });
-  return { draw, load, place, held: () => grip !== null || !!(push.x || push.y || glance.x || glance.y), look: (x: number, y: number) => void Object.assign(push, { x, y }) };
+  /** Chooses how much of the racing line is shown. */
+  function show(next: Guide) {
+    guide = next;
+    dirty = true;
+  }
+  return { camera, draw, load, place, field, haunt, guide: show, held: () => grip !== null || !!(push.x || push.y || glance.x || glance.y), look: (x: number, y: number) => void Object.assign(push, { x, y }) };
 }
